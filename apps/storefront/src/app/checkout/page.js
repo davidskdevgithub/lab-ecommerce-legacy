@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "../../context/CartContext";
 import { clientApiFetch, formatMoney } from "../../lib/api";
+import { trackFunnelEvent } from "../../lib/rum";
 
 // DUPLICATED BUSINESS LOGIC COPY #3 (Checkout inline calculation)
 // Intentionally duplicated with a subtle legacy drift: checks free shipping on
@@ -90,6 +91,7 @@ export default function CheckoutPage() {
     e.preventDefault();
     setErrorMsg("");
     setSubmitting(true);
+    trackFunnelEvent("checkout_started");
     try {
       const data = await clientApiFetch("/api/checkout", {
         method: "POST",
@@ -109,8 +111,10 @@ export default function CheckoutPage() {
         }),
       });
       setOrder(data.order);
+      trackFunnelEvent("checkout_completed");
       await refreshCart();
     } catch (err) {
+      trackFunnelEvent("checkout_failed");
       setErrorMsg(err.message || "Checkout failed. Please check your details.");
     } finally {
       setSubmitting(false);

@@ -8,16 +8,29 @@ import (
 	"log"
 	"time"
 
+	"github.com/XSAM/otelsql"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 )
 
 //go:embed schema.sql
 var schemaSQL string
 
 func Open(databaseURL string) (*sql.DB, error) {
-	conn, err := sql.Open("pgx", databaseURL)
+	conn, err := otelsql.Open("pgx", databaseURL,
+		otelsql.WithAttributes(semconv.DBSystemPostgreSQL),
+		otelsql.WithSpanOptions(otelsql.SpanOptions{
+			DisableErrSkip: true,
+		}),
+	)
 	if err != nil {
 		return nil, err
+	}
+
+	if _, err := otelsql.RegisterDBStatsMetrics(conn,
+		otelsql.WithAttributes(semconv.DBSystemPostgreSQL),
+	); err != nil {
+		log.Printf("warning: failed to register db stats metrics: %v", err)
 	}
 
 	conn.SetMaxOpenConns(15)

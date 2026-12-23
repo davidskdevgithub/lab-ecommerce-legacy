@@ -183,6 +183,12 @@ async function runSingleIteration(
 
     let tracker = createEmptyTracker();
     page.on("response", async (res) => {
+      // Exclude first-party RUM beacons so v0 baseline request/byte counts stay comparable
+      try {
+        if (new URL(res.url()).pathname === "/api/rum") {
+          return;
+        }
+      } catch {}
       tracker.requestCount++;
       if (res.status() >= 400) {
         tracker.httpErrors++;

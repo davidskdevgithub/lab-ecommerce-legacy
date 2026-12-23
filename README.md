@@ -2,7 +2,7 @@
 
 Repositorio baseline (`v0`) de un laboratorio público de ingeniería de plataformas e-commerce: una tienda DTC de **café de especialidad** en producción "heredada" que funciona de punta a punta pero arrastra deuda técnica realista y medible.
 
-> **Alcance de `v0`:** este repositorio NO incluye migración `v1`, BFF, Design System, observabilidad, tests automatizados ni AI Search. Todo eso se construirá en el fork de evolución tomando este baseline como punto de partida medible.
+> **Alcance de `v0`:** este repositorio NO incluye migración `v1`, BFF, Design System, tests automatizados ni AI Search. Sí incluye la capa base de **observabilidad end-to-end (`80% Frontend / 20% Backend`)** para capturar el baseline objetivo en producción antes de cualquier modernización. Ver [ADR 0001](docs/adr/0001-observability-architecture.md) y [Guía de Observabilidad](infra/observability/README.md).
 
 ---
 
@@ -11,9 +11,10 @@ Repositorio baseline (`v0`) de un laboratorio público de ingeniería de platafo
 | Servicio | Ruta | Stack | Límite RAM (Compose) | Puerto interno |
 | --- | --- | --- | --- | --- |
 | Base de datos | `docker-compose.yml` (`postgres`) | PostgreSQL 16 (`alpine`) | `512m` | `5432` |
-| Backend API | `apps/api` | Go 1.25 (`net/http` stdlib) | `256m` | `8080` |
-| Storefront Web | `apps/storefront` | Next.js 15 + React (JavaScript plano) | `768m` | `3000` |
-| Traffic Simulator | `apps/traffic-simulator` | Bun + Hono + TypeScript + Playwright | `1536m` (`shm_size: 512m`) | `3001` |
+| Backend API | `apps/api` | Go 1.26 (`net/http` stdlib + OTel + `otelsql`) | `256m` | `8080` |
+| Storefront Web | `apps/storefront` | Next.js 15 + React (JS plano + First-Party RUM + SSR OTel) | `768m` | `3000` |
+| Traffic Simulator | `apps/traffic-simulator` | Bun + Hono + TypeScript + Playwright + SQLite + OTLP | `1536m` (`shm_size: 512m`) | `3001` |
+| Telemetry Collector | `infra/observability` (`otel-collector`) | OpenTelemetry Collector Contrib (OTLP → Grafana Cloud) | `192m` | `4317` / `4318` |
 
 ### Decisiones de dominio y foco 80/20
 - **Dominio:** café de especialidad DTC (orígenes únicos, blends, espresso, decaf, accesorios y bundles; peso 250g/500g/1kg, molienda, suscripciones cada 2/4/6 semanas vs. compra única).

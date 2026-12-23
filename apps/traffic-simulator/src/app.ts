@@ -1,21 +1,33 @@
 import { Hono } from "hono";
-import type { CreateRunRequest, SimulatorConfig } from "./types.ts";
+import type { CreateRunRequest, RunMode, SimulatorConfig } from "./types.ts";
 import { RunManager } from "./runManager.ts";
+import { MemoryRunStore, type RunStore } from "./store/runStore.ts";
+import { NoopSimulatorTelemetry, type TelemetryExporter } from "./telemetry/otlp.ts";
+
+export interface AppDependencies {
+  store?: RunStore;
+  telemetry?: TelemetryExporter;
+}
 
 // Runtime-agnostic Hono app: zero Bun-specific APIs used here.
 // Can be served by Bun (src/index.ts) or @hono/node-server in ~3 lines.
-export function createApp(cfg: SimulatorConfig) {
+export function createApp(cfg: SimulatorConfig, deps: AppDependencies = {}) {
   const app = new Hono();
-  const manager = new RunManager(cfg);
+  const manager = new RunManager(
+    cfg,
+    deps.store ?? new MemoryRunStore(),
+    deps.telemetry ?? new NoopSimulatorTelemetry()
+  );
 
   app.get("/", (c) => {
     return c.json({
       service: "lab-ecommerce-legacy-traffic-simulator",
-      version: "0.1.0",
+      version: "0.2.0",
       endpoints: [
         "GET /health",
         "POST /api/runs",
         "GET /api/runs",
+        "GET /api/runs/export",
         "GET /api/runs/:id",
         "POST /api/runs/:id/cancel",
         "POST /api/synthetic/cleanup",
@@ -27,16 +39,20 @@ export function createApp(cfg: SimulatorConfig) {
     return c.json({
       status: "ok",
       service: "lab-ecommerce-legacy-traffic-simulator",
-      version: "0.1.0",
+      version: "0.2.0",
       storefront_url: cfg.storefrontUrl,
       api_url: cfg.apiUrl,
       max_browser_concurrency: cfg.maxBrowserConcurrency,
+      persistence: cfg.dbPath ? "sqlite" : "memory",
+      otlp_enabled: Boolean(cfg.otlpEndpoint),
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get("/api/runs", (c) => {
-    const runs = manager.listRuns().map((r) => ({
+    const limitParam = Number(c.req.query("limit") || "50");
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(1, limitParam), 500) : 50;
+    const runs = manager.listRuns(limit).map((r) => ({
       id: r.id,
       mode: r.mode,
       status: r.status,
@@ -47,6 +63,22 @@ export function createApp(cfg: SimulatorConfig) {
       error: r.error,
     }));
     return c.json({ runs, total: runs.length });
+  });
+
+  app.get("/api/runs/export", (c) => {
+    const modeQuery = c.req.query("mode");
+    const mode: RunMode | undefined =
+      modeQuery === "browser" || modeQuery === "api" ? modeQuery : undefined;
+    const limitParam = Number(c.req.query("limit") || "200");
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(1, limitParam), 2000) : 200;
+    const runs = manager.exportRuns({ mode, limit });
+    return c.json({
+      exported_at: new Date().toISOString(),
+      app_version: cfg.appVersion || "v0",
+      mode: mode || "all",
+      total: runs.length,
+      runs,
+    });
   });
 
   app.get("/api/runs/:id", (c) => {

@@ -14,6 +14,9 @@ type Config struct {
 	SimulatedLatencyMS  int
 	RateLimitRPM        int
 	RateLimitBurst      int
+	OTLPEndpoint        string
+	AppVersion          string
+	DeployEnv           string
 }
 
 func Load() Config {
@@ -34,6 +37,9 @@ func Load() Config {
 		SimulatedLatencyMS:  getEnvInt("SIMULATED_LATENCY_MS", 80),
 		RateLimitRPM:        getEnvInt("RATE_LIMIT_RPM", 60),
 		RateLimitBurst:      getEnvInt("RATE_LIMIT_BURST", 20),
+		OTLPEndpoint:        strings.TrimRight(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "/"),
+		AppVersion:          getEnv("APP_VERSION", "v0"),
+		DeployEnv:           getEnv("DEPLOY_ENV", "production"),
 	}
 }
 

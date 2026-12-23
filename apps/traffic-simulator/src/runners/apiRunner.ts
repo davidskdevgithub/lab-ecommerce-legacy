@@ -1,5 +1,6 @@
 import type { ApiProfile, ApiRunOptions, ApiRunSummary, SimulatorConfig } from "../types.ts";
 import { summarizeNumbers } from "../stats.ts";
+import { randomHex, type RunTraceContext } from "../telemetry/otlp.ts";
 
 interface EndpointTarget {
   label: string;
@@ -43,7 +44,8 @@ const PROFILES: Record<ApiProfile, EndpointTarget[]> = {
 export async function runApiBurst(
   cfg: SimulatorConfig,
   opts: ApiRunOptions = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  traceCtx?: RunTraceContext
 ): Promise<ApiRunSummary> {
   const profile: ApiProfile = opts.profile && PROFILES[opts.profile] ? opts.profile : "mixed";
   const totalRequests = Math.min(Math.max(1, opts.requests ?? 40), 2000);
@@ -75,10 +77,14 @@ export async function runApiBurst(
       }
 
       try {
+        const reqHeaders: Record<string, string> = {
+          "x-synthetic-traffic-key": cfg.syntheticTrafficKey,
+        };
+        if (traceCtx) {
+          reqHeaders["traceparent"] = `00-${traceCtx.traceId}-${randomHex(8)}-01`;
+        }
         const res = await fetch(baseUrl + target.path, {
-          headers: {
-            "x-synthetic-traffic-key": cfg.syntheticTrafficKey,
-          },
+          headers: reqHeaders,
           signal,
         });
         const buf = await res.arrayBuffer();

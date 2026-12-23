@@ -44,6 +44,9 @@ services:
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
       SIMULATED_LATENCY_MS: ${SIMULATED_LATENCY_MS:-80}
       RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      APP_VERSION: ${APP_VERSION:-v0}
+      DEPLOY_ENV: ${DEPLOY_ENV:-production}
     depends_on:
       postgres:
         condition: service_healthy
@@ -70,6 +73,10 @@ services:
       NODE_OPTIONS: "--max-old-space-size=512"
       INTERNAL_API_URL: http://api:8080
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+      SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      APP_VERSION: ${APP_VERSION:-v0}
+      DEPLOY_ENV: ${DEPLOY_ENV:-production}
     depends_on:
       api:
         condition: service_healthy
@@ -95,6 +102,12 @@ services:
       INTERNAL_API_URL: http://api:8080
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
       SIMULATOR_MAX_CONCURRENCY: ${SIMULATOR_MAX_CONCURRENCY:-1}
+      SIMULATOR_DB_PATH: /data/simulator.db
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      APP_VERSION: ${APP_VERSION:-v0}
+      DEPLOY_ENV: ${DEPLOY_ENV:-production}
+    volumes:
+      - simulator_data:/data
     depends_on:
       api:
         condition: service_healthy
@@ -107,5 +120,33 @@ services:
       retries: 5
       start_period: 15s
 
+  otel-collector:
+    build:
+      context: ./infra/observability
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 192m
+    user: "0:0"
+    command: ["--config=${OTEL_COLLECTOR_CONFIG:-/etc/otelcol-contrib/config-cloud.yaml}"]
+    expose:
+      - "4317"
+      - "4318"
+      - "13133"
+    environment:
+      GOMEMLIMIT: "150MiB"
+      POSTGRES_DB: ${POSTGRES_DB:-coffee_legacy}
+      POSTGRES_USER: ${POSTGRES_USER:-coffee}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coffee_legacy_dev}
+      APP_VERSION: ${APP_VERSION:-v0}
+      DEPLOY_ENV: ${DEPLOY_ENV:-production}
+      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:-http://127.0.0.1:4319/otlp}
+      GRAFANA_OTLP_BASIC_AUTH: ${GRAFANA_OTLP_BASIC_AUTH:-unconfigured}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
+  simulator_data:

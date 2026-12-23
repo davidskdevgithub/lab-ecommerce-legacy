@@ -135,4 +135,8 @@ export interface SimulatorConfig {
   apiUrl: string;
   syntheticTrafficKey: string;
   maxBrowserConcurrency: number;
+  dbPath?: string;
+  otlpEndpoint?: string;
+  appVersion?: string;
+  deployEnv?: string;
 }
