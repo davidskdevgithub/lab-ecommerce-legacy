@@ -1,0 +1,18 @@
+# Local development overrides (automatically loaded by `docker compose`, ignored by Coolify)
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  api:
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  storefront:
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  traffic-simulator:
+    ports:
+      - "127.0.0.1:3001:3001"

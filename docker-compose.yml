@@ -1,0 +1,111 @@
+# Production / Coolify-ready Docker Compose stack (4 GB VPS RAM budget)
+# Local port mappings live in docker-compose.override.yml (ignored by Coolify).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-coffee_legacy}
+      POSTGRES_USER: ${POSTGRES_USER:-coffee}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coffee_legacy_dev}
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "effective_cache_size=256MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "max_connections=60"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-coffee} -d ${POSTGRES_DB:-coffee_legacy}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 256m
+    expose:
+      - "8080"
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-coffee}:${POSTGRES_PASSWORD:-coffee_legacy_dev}@postgres:5432/${POSTGRES_DB:-coffee_legacy}?sslmode=disable
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:3000,http://storefront:3000}
+      SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
+      SIMULATED_LATENCY_MS: ${SIMULATED_LATENCY_MS:-80}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/api", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  storefront:
+    build:
+      context: .
+      dockerfile: apps/storefront/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    restart: unless-stopped
+    mem_limit: 768m
+    expose:
+      - "3000"
+    environment:
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      NODE_OPTIONS: "--max-old-space-size=512"
+      INTERNAL_API_URL: http://api:8080
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  traffic-simulator:
+    build:
+      context: ./apps/traffic-simulator
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 1536m
+    shm_size: "512m"
+    expose:
+      - "3001"
+    environment:
+      PORT: "3001"
+      STOREFRONT_URL: ${SIMULATOR_STOREFRONT_URL:-http://storefront:3000}
+      INTERNAL_API_URL: http://api:8080
+      SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
+      SIMULATOR_MAX_CONCURRENCY: ${SIMULATOR_MAX_CONCURRENCY:-1}
+    depends_on:
+      api:
+        condition: service_healthy
+      storefront:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3001/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres_data:

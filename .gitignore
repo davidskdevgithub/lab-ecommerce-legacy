@@ -1,0 +1,28 @@
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Node / pnpm / Next.js
+node_modules/
+.next/
+out/
+.pnpm-store/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Go
+apps/api/bin/
+apps/api/api
+*.exe
+
+# Playwright / traffic simulator artifacts
+playwright-report/
+test-results/

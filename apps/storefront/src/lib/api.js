@@ -1,0 +1,91 @@
+// Deliberate legacy client/server API helper (plain JavaScript, no types, no caching)
+
+export function getServerApiBase() {
+  return (
+    process.env.INTERNAL_API_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://127.0.0.1:8080"
+  );
+}
+
+export function getClientApiBase() {
+  if (typeof window !== "undefined" && window.__STOREFRONT_API_URL__) {
+    return window.__STOREFRONT_API_URL__;
+  }
+  return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+}
+
+export function getOrCreateCartSession() {
+  if (typeof window === "undefined") return "";
+  try {
+    let id = window.localStorage.getItem("roastery_cart_session");
+    if (!id) {
+      id =
+        "sess-" +
+        Date.now().toString(36) +
+        "-" +
+        Math.random().toString(36).slice(2, 10);
+      window.localStorage.setItem("roastery_cart_session", id);
+    }
+    return id;
+  } catch {
+    return "sess-fallback";
+  }
+}
+
+export async function serverApiGet(path, incomingHeaders) {
+  const base = getServerApiBase();
+  const reqHeaders = {};
+  if (incomingHeaders) {
+    const synthKey = incomingHeaders.get("x-synthetic-traffic-key");
+    if (synthKey) {
+      reqHeaders["x-synthetic-traffic-key"] = synthKey;
+    }
+  }
+  // Deliberate legacy antipattern: cache: 'no-store' on every SSR fetch
+  const res = await fetch(base + path, {
+    cache: "no-store",
+    headers: reqHeaders,
+  });
+  if (!res.ok) {
+    throw new Error("API error " + res.status + " on " + path);
+  }
+  return res.json();
+}
+
+export async function clientApiFetch(path, options = {}) {
+  const base = getClientApiBase();
+  const headers = {
+    ...(options.headers || {}),
+  };
+  if (options.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  const sessionId = getOrCreateCartSession();
+  if (sessionId && !headers["x-cart-session"]) {
+    headers["x-cart-session"] = sessionId;
+  }
+  const res = await fetch(base + path, {
+    ...options,
+    headers,
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { raw: text };
+  }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || "Request failed (" + res.status + ")");
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+export function formatMoney(cents) {
+  const value = Number(cents || 0) / 100;
+  return "$" + value.toFixed(2);
+}

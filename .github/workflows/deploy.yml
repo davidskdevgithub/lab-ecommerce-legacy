@@ -1,0 +1,58 @@
+name: Build & Deploy (Coolify)
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docker-build-check:
+    name: Validate Compose & Build Images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare environment file
+        run: cp .env.example .env
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker-compose.yml config -q
+
+      - name: Build Docker images
+        run: docker compose -f docker-compose.yml build
+
+  deploy-coolify:
+    name: Trigger Coolify Deploy
+    needs: docker-build-check
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Coolify webhook
+        env:
+          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "$COOLIFY_WEBHOOK_URL" ]; then
+            echo "::warning::COOLIFY_WEBHOOK_URL secret is not configured yet. Skipping Coolify deploy trigger."
+            exit 0
+          fi
+
+          if [ -n "$COOLIFY_TOKEN" ]; then
+            curl --fail --silent --show-error --request POST "$COOLIFY_WEBHOOK_URL" \
+              --header "Authorization: Bearer $COOLIFY_TOKEN" \
+              --header "Content-Type: application/json"
+          else
+            curl --fail --silent --show-error --request POST "$COOLIFY_WEBHOOK_URL" \
+              --header "Content-Type: application/json"
+          fi
+          echo ""
+          echo "Coolify deployment triggered successfully."

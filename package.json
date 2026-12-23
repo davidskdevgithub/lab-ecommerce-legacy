@@ -1,0 +1,14 @@
+{
+  "name": "lab-ecommerce-legacy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Baseline v0 legacy specialty coffee e-commerce monorepo for platform engineering labs",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:ps": "docker compose ps",
+    "api:dev": "cd apps/api && go run ./cmd/server"
+  }
+}
