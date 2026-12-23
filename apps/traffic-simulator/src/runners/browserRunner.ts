@@ -3,8 +3,10 @@ import type {
   BrowserIterationResult,
   BrowserRunOptions,
   BrowserRunSummary,
+  BrowserScenario,
   BrowserStepAggregate,
   BrowserStepSample,
+  DeviceProfile,
   NetworkProfile,
   SimulatorConfig,
 } from "../types.ts";
@@ -28,13 +30,35 @@ const NETWORK_PRESETS: Record<
   },
 };
 
+const DEVICE_PRESETS: Record<
+  DeviceProfile,
+  { viewport: { width: number; height: number }; isMobile: boolean; hasTouch: boolean }
+> = {
+  desktop: {
+    viewport: { width: 1366, height: 860 },
+    isMobile: false,
+    hasTouch: false,
+  },
+  mobile: {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  },
+};
+
+// Standards-aligned CWV observer injected before document scripts:
+// - CLS uses W3C/Google session windows (max 1s gap, max 5s duration)
+// - INP groups by interactionId and computes p98 (exact web-vitals heuristic)
+// - TTFB uses nav.responseStart - nav.startTime (W3C Navigation Timing)
 const CWV_INIT_SCRIPT = `
 (() => {
   window.__cwv = {
     lcp: null,
-    cls: 0,
-    inp: null,
-    interactions: [],
+    clsMaxWindow: 0,
+    clsCurrentWindow: 0,
+    clsFirstShift: 0,
+    clsPrevShift: 0,
+    interactionsById: {},
   };
 
   try {
@@ -49,9 +73,23 @@ const CWV_INIT_SCRIPT = `
 
   try {
     new PerformanceObserver((list) => {
+      const s = window.__cwv;
       for (const entry of list.getEntries()) {
-        if (!entry.hadRecentInput) {
-          window.__cwv.cls += entry.value;
+        if (entry.hadRecentInput) continue;
+        const start = entry.startTime;
+        if (
+          s.clsCurrentWindow === 0 ||
+          start - s.clsPrevShift > 1000 ||
+          start - s.clsFirstShift > 5000
+        ) {
+          s.clsFirstShift = start;
+          s.clsCurrentWindow = entry.value;
+        } else {
+          s.clsCurrentWindow += entry.value;
+        }
+        s.clsPrevShift = start;
+        if (s.clsCurrentWindow > s.clsMaxWindow) {
+          s.clsMaxWindow = s.clsCurrentWindow;
         }
       }
     }).observe({ type: "layout-shift", buffered: true });
@@ -59,11 +97,12 @@ const CWV_INIT_SCRIPT = `
 
   try {
     new PerformanceObserver((list) => {
+      const byId = window.__cwv.interactionsById;
       for (const entry of list.getEntries()) {
-        if (entry.interactionId || entry.duration >= 16) {
-          window.__cwv.interactions.push(entry.duration);
-          if (window.__cwv.inp === null || entry.duration > window.__cwv.inp) {
-            window.__cwv.inp = entry.duration;
+        if (entry.interactionId && entry.interactionId > 0) {
+          const prev = byId[entry.interactionId] || 0;
+          if (entry.duration > prev) {
+            byId[entry.interactionId] = entry.duration;
           }
         }
       }
@@ -78,6 +117,7 @@ interface StepTracker {
   consoleErrors: string[];
   pageErrors: string[];
   httpErrors: number;
+  pendingReads: Promise<void>[];
 }
 
 function createEmptyTracker(): StepTracker {
@@ -87,35 +127,69 @@ function createEmptyTracker(): StepTracker {
     consoleErrors: [],
     pageErrors: [],
     httpErrors: 0,
+    pendingReads: [],
   };
 }
 
-async function readPageVitals(page: Page): Promise<{
+async function readPageVitals(
+  page: Page,
+  isDocumentNavigation: boolean
+): Promise<{
   ttfb: number | null;
   lcp: number | null;
   cls: number;
   inp: number | null;
 }> {
-  return page.evaluate(() => {
+  return page.evaluate((includeDocVitals) => {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    const ttfb = nav ? Math.max(0, nav.responseStart - nav.requestStart) : null;
-    const cwv = (window as unknown as { __cwv?: { lcp: number | null; cls: number; inp: number | null } }).__cwv;
+    const ttfb =
+      includeDocVitals && nav ? Math.max(0, nav.responseStart - nav.startTime) : null;
+    const cwv = (
+      window as unknown as {
+        __cwv?: {
+          lcp: number | null;
+          clsMaxWindow: number;
+          interactionsById: Record<string, number>;
+        };
+      }
+    ).__cwv;
+
+    let inp: number | null = null;
+    if (cwv && cwv.interactionsById) {
+      const durations = Object.values(cwv.interactionsById).sort((a, b) => b - a);
+      if (durations.length > 0) {
+        // W3C / web-vitals INP p98 heuristic: drop 1 outlier per 50 interactions
+        const idx = Math.min(durations.length - 1, Math.floor(durations.length / 50));
+        inp = durations[idx];
+      }
+    }
+
     return {
       ttfb: ttfb !== null ? Math.round(ttfb * 10) / 10 : null,
-      lcp: cwv && cwv.lcp !== null ? Math.round(cwv.lcp * 10) / 10 : null,
-      cls: cwv ? Math.round(cwv.cls * 10000) / 10000 : 0,
-      inp: cwv && cwv.inp !== null ? Math.round(cwv.inp * 10) / 10 : null,
+      lcp: includeDocVitals && cwv && cwv.lcp !== null ? Math.round(cwv.lcp * 10) / 10 : null,
+      cls: cwv ? Math.round(cwv.clsMaxWindow * 10000) / 10000 : 0,
+      inp: inp !== null ? Math.round(inp * 10) / 10 : null,
     };
-  });
+  }, isDocumentNavigation);
 }
 
 async function resetInPageMetrics(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = window as unknown as { __cwv?: { lcp: number | null; cls: number; inp: number | null; interactions: number[] } };
+    const w = window as unknown as {
+      __cwv?: {
+        clsMaxWindow: number;
+        clsCurrentWindow: number;
+        clsFirstShift: number;
+        clsPrevShift: number;
+        interactionsById: Record<string, number>;
+      };
+    };
     if (w.__cwv) {
-      w.__cwv.cls = 0;
-      w.__cwv.inp = null;
-      w.__cwv.interactions = [];
+      w.__cwv.clsMaxWindow = 0;
+      w.__cwv.clsCurrentWindow = 0;
+      w.__cwv.clsFirstShift = 0;
+      w.__cwv.clsPrevShift = 0;
+      w.__cwv.interactionsById = {};
     }
   });
 }
@@ -127,33 +201,50 @@ async function runSingleIteration(
   storefrontUrl: string,
   networkProfile: NetworkProfile,
   cpuSlowdownRate: number,
-  completeCheckout: boolean
+  device: DeviceProfile,
+  scenario: BrowserScenario,
+  completeCheckout: boolean,
+  signal?: AbortSignal
 ): Promise<BrowserIterationResult> {
   const iterStart = performance.now();
   const steps: BrowserStepSample[] = [];
   let context: BrowserContext | null = null;
   let orderNumber: string | undefined;
 
+  const onAbort = () => {
+    if (context) {
+      context.close().catch(() => {});
+    }
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+
   try {
+    if (signal?.aborted) {
+      throw new Error("Run cancelled before iteration started");
+    }
+
+    const preset = DEVICE_PRESETS[device];
     context = await browser.newContext({
-      viewport: { width: 1366, height: 860 },
+      viewport: preset.viewport,
+      isMobile: preset.isMobile,
+      hasTouch: preset.hasTouch,
     });
 
-    // Attach x-synthetic-traffic-key ONLY to our own storefront & API origins
-    // (avoids leaking the key to third-party hosts like Google Fonts or breaking their CORS)
-    const allowedOrigins = new Set<string>();
+    // Security: attach x-synthetic-traffic-key ONLY to our configured trusted origins
+    // (never to arbitrary user-supplied hosts or third-party domains like Google Fonts)
+    const trustedOrigins = new Set<string>();
     try {
-      allowedOrigins.add(new URL(storefrontUrl).origin);
+      trustedOrigins.add(new URL(cfg.storefrontUrl).origin);
     } catch {}
     try {
-      allowedOrigins.add(new URL(cfg.apiUrl).origin);
+      trustedOrigins.add(new URL(cfg.apiUrl).origin);
     } catch {}
 
     await context.route("**/*", async (route) => {
       const req = route.request();
       try {
         const origin = new URL(req.url()).origin;
-        if (allowedOrigins.has(origin)) {
+        if (trustedOrigins.has(origin)) {
           await route.continue({
             headers: {
               ...req.headers(),
@@ -182,31 +273,38 @@ async function runSingleIteration(
     }
 
     let tracker = createEmptyTracker();
-    page.on("response", async (res) => {
+    page.on("response", (res) => {
       // Exclude first-party RUM beacons so v0 baseline request/byte counts stay comparable
       try {
         if (new URL(res.url()).pathname === "/api/rum") {
           return;
         }
       } catch {}
-      tracker.requestCount++;
+
+      const currentTracker = tracker;
+      currentTracker.requestCount++;
       if (res.status() >= 400) {
-        tracker.httpErrors++;
+        currentTracker.httpErrors++;
       }
+
       const lenHeader = res.headers()["content-length"];
       if (lenHeader) {
         const parsed = Number.parseInt(lenHeader, 10);
         if (Number.isFinite(parsed) && parsed > 0) {
-          tracker.transferBytes += parsed;
+          currentTracker.transferBytes += parsed;
           return;
         }
       }
-      try {
-        const body = await res.body();
-        tracker.transferBytes += body.byteLength;
-      } catch {
-        // Ignore streaming/aborted responses
-      }
+
+      const readPromise = res
+        .body()
+        .then((body) => {
+          currentTracker.transferBytes += body.byteLength;
+        })
+        .catch(() => {
+          // Ignore streaming/aborted responses
+        });
+      currentTracker.pendingReads.push(readPromise);
     });
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -219,14 +317,22 @@ async function runSingleIteration(
 
     async function captureStep(
       stepName: BrowserStepSample["step"],
+      isDocumentNavigation: boolean,
       fn: () => Promise<void>
     ): Promise<void> {
+      if (signal?.aborted) {
+        throw new Error("Run cancelled");
+      }
       tracker = createEmptyTracker();
       const t0 = performance.now();
       await fn();
       // Give PerformanceObserver a brief tick to flush paint/event entries
       await page.waitForTimeout(200);
-      const vitals = await readPageVitals(page);
+      // Wait for all async response.body() byte reads before snapshotting metrics
+      if (tracker.pendingReads.length > 0) {
+        await Promise.allSettled(tracker.pendingReads);
+      }
+      const vitals = await readPageVitals(page, isDocumentNavigation);
       steps.push({
         step: stepName,
         url: page.url(),
@@ -243,76 +349,137 @@ async function runSingleIteration(
       });
     }
 
-    // 1. HOME (LCP + late PromoBanner CLS + DynamicHomeSections CLS)
-    await captureStep("home", async () => {
-      await page.goto(storefrontUrl + "/", { waitUntil: "load" });
-      await page.locator(".promo-top-bar").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-      await page.locator(".dynamic-roast-banner").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-    });
+    if (scenario === "edge-cases") {
+      // Edge-cases scenario: client-side Link nav (PLP -> PDP), invalid promo (4xx),
+      // cart item removal, zero-results search, and empty checkout.
+      await captureStep("home", true, async () => {
+        await page.goto(storefrontUrl + "/", { waitUntil: "load" });
+        await page.locator(".promo-top-bar").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      });
 
-    // 2. PLP (Filters & Sort heavy synchronous INP)
-    await captureStep("plp", async () => {
-      await page.goto(storefrontUrl + "/shop", { waitUntil: "load" });
-      await page.locator(".promo-top-bar").waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
-      await page.locator(".filter-chip", { hasText: "Light Roast" }).click();
-      await page.locator(".plp-toolbar select").selectOption("price_asc");
-    });
+      await captureStep("plp", true, async () => {
+        await page.goto(storefrontUrl + "/shop", { waitUntil: "load" });
+        await page.locator(".filter-chip", { hasText: "Light Roast" }).click();
+        await page.locator(".product-card").first().waitFor({ state: "visible", timeout: 10000 });
+      });
 
-    // 3. SEARCH (Rapid typing -> overlapping un-aborted requests + INP)
-    await captureStep("search", async () => {
-      await page.goto(storefrontUrl + "/search", { waitUntil: "load" });
-      const input = page.locator(".search-page-input");
-      await input.click();
-      await input.pressSequentially("ethiopia", { delay: 30 });
-      await page.locator(".product-card").first().waitFor({ state: "visible", timeout: 12000 }).catch(() => {});
-      await page.waitForTimeout(450);
-    });
+      // Navigate PLP -> PDP via real client-side click (SPA transition)
+      // On narrow mobile viewports v0's sticky header/sidebar can overlap cards after scroll, so center & force-click.
+      await captureStep("pdp", false, async () => {
+        await resetInPageMetrics(page);
+        const firstCard = page.locator(".product-card .product-card-name").first();
+        await firstCard.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await firstCard.click({ force: true });
+        await page.waitForURL("**/products/**", { timeout: 12000 });
+        await page.locator(".inventory-strip").waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+        const addBtn = page.locator(".btn-primary", { hasText: "Add to Bag" });
+        await addBtn.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await addBtn.click({ force: true });
+        await page.locator(".sidecart-drawer").waitFor({ state: "visible", timeout: 12000 });
+      });
 
-    // 4. PDP (5-step client waterfall + variant INP + subscription selection + add to bag)
-    await captureStep("pdp", async () => {
-      await page.goto(storefrontUrl + "/products/ethiopia-yirgacheffe-kochere", { waitUntil: "load" });
-      // Wait through the full 5-step waterfall until recommendations appear
-      await page.locator(".inventory-strip").waitFor({ state: "visible", timeout: 15000 });
-      await page.locator(".review-card").first().waitFor({ state: "visible", timeout: 15000 });
-      await page.locator("text=Pair With These Roasts").waitFor({ state: "visible", timeout: 15000 });
-      await page.locator(".variant-pill", { hasText: "500g" }).click();
-      await page.locator(".variant-pill", { hasText: "Pour-Over (V60)" }).click();
-      await page.locator(".purchase-option", { hasText: "Subscribe" }).click();
-      await page.locator(".variant-pill", { hasText: "Every 4 weeks" }).click();
-      await page.locator(".btn-primary", { hasText: "Add to Bag" }).click();
-      await page.locator(".sidecart-drawer").waitFor({ state: "visible", timeout: 12000 });
-    });
-
-    // 5. SIDECART (Apply promo code + navigate to checkout)
-    await captureStep("sidecart", async () => {
-      await resetInPageMetrics(page);
-      const promoInput = page.locator(".sidecart-foot input");
-      await promoInput.fill("FIRST10");
-      await page.locator(".sidecart-foot button", { hasText: "Apply" }).click();
-      await page.waitForTimeout(400);
-      await page.locator(".sidecart-foot .btn-primary", { hasText: "Proceed to Checkout" }).click();
-      await page.waitForURL("**/checkout", { timeout: 12000 });
-    });
-
-    // 6. CHECKOUT (Fill shipping form + complete synthetic order)
-    await captureStep("checkout", async () => {
-      await page.locator('input[placeholder="Email address *"]').fill(`synthetic-${iteration}@example.com`);
-      await page.locator('input[placeholder="Full name *"]').fill(`Synthetic Runner ${iteration}`);
-      await page.locator('input[placeholder="Street address *"]').fill("742 Specialty Roastery Way");
-      await page.locator('input[placeholder="City *"]').fill("Portland");
-      await page.locator('input[placeholder="State / Region"]').fill("OR");
-      await page.locator('input[placeholder="Postal code"]').fill("97205");
-
-      if (completeCheckout) {
-        await page.locator('button[type="submit"]', { hasText: "Place Order" }).click();
-        await page.locator("text=ORDER CONFIRMED").waitFor({ state: "visible", timeout: 15000 });
-        const bodyText = await page.locator(".checkout-card").innerText();
-        const match = bodyText.match(/RC-\d{8}-\d{4}/);
-        if (match) {
-          orderNumber = match[0];
+      // Sidecart: test invalid promo code (expected 4xx) + remove item
+      await captureStep("sidecart", false, async () => {
+        await resetInPageMetrics(page);
+        const promoInput = page.locator(".sidecart-foot input");
+        await promoInput.fill("INVALID99", { force: true });
+        await page.locator(".sidecart-foot button", { hasText: "Apply" }).click({ force: true });
+        await page.waitForTimeout(400);
+        const removeControl = page.locator(".sidecart-item", { hasText: "×" }).locator("text=×").first();
+        if (await removeControl.isVisible().catch(() => false)) {
+          await removeControl.click({ force: true });
+          await page.waitForTimeout(400);
         }
-      }
-    });
+      });
+
+      // Search with zero results (rapid typing -> overlapping requests + empty state)
+      await captureStep("search", true, async () => {
+        await page.goto(storefrontUrl + "/search", { waitUntil: "load" });
+        const input = page.locator(".search-page-input");
+        await input.click();
+        await input.pressSequentially("zzzznotacoffee", { delay: 30 });
+        await page.waitForTimeout(500);
+      });
+
+      // Checkout with empty bag (full document navigation)
+      await captureStep("checkout", true, async () => {
+        await page.goto(storefrontUrl + "/checkout", { waitUntil: "load" });
+        await page.locator("text=Your bag is currently empty").waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+      });
+    } else {
+      // Default happy-path scenario:
+      // 1. HOME (LCP + late PromoBanner CLS + DynamicHomeSections CLS)
+      await captureStep("home", true, async () => {
+        await page.goto(storefrontUrl + "/", { waitUntil: "load" });
+        await page.locator(".promo-top-bar").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+        await page.locator(".dynamic-roast-banner").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      });
+
+      // 2. PLP (Filters & Sort heavy synchronous INP)
+      await captureStep("plp", true, async () => {
+        await page.goto(storefrontUrl + "/shop", { waitUntil: "load" });
+        await page.locator(".promo-top-bar").waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+        await page.locator(".filter-chip", { hasText: "Light Roast" }).click();
+        await page.locator(".plp-toolbar select").selectOption("price_asc");
+      });
+
+      // 3. SEARCH (Rapid typing -> overlapping un-aborted requests + INP)
+      await captureStep("search", true, async () => {
+        await page.goto(storefrontUrl + "/search", { waitUntil: "load" });
+        const input = page.locator(".search-page-input");
+        await input.click();
+        await input.pressSequentially("ethiopia", { delay: 30 });
+        await page.locator(".product-card").first().waitFor({ state: "visible", timeout: 12000 }).catch(() => {});
+        await page.waitForTimeout(450);
+      });
+
+      // 4. PDP (5-step client waterfall + variant INP + subscription selection + add to bag)
+      await captureStep("pdp", true, async () => {
+        await page.goto(storefrontUrl + "/products/ethiopia-yirgacheffe-kochere", { waitUntil: "load" });
+        await page.locator(".inventory-strip").waitFor({ state: "visible", timeout: 15000 });
+        await page.locator(".review-card").first().waitFor({ state: "visible", timeout: 15000 });
+        await page.locator("text=Pair With These Roasts").waitFor({ state: "visible", timeout: 15000 });
+        await page.locator(".variant-pill", { hasText: "500g" }).click();
+        await page.locator(".variant-pill", { hasText: "Pour-Over (V60)" }).click();
+        await page.locator(".purchase-option", { hasText: "Subscribe" }).click();
+        await page.locator(".variant-pill", { hasText: "Every 4 weeks" }).click();
+        await page.locator(".btn-primary", { hasText: "Add to Bag" }).click();
+        await page.locator(".sidecart-drawer").waitFor({ state: "visible", timeout: 12000 });
+      });
+
+      // 5. SIDECART (In-page drawer + SPA navigation to checkout; no document LCP/TTFB)
+      await captureStep("sidecart", false, async () => {
+        await resetInPageMetrics(page);
+        const mobileForce = device === "mobile" ? { force: true } : undefined;
+        const promoInput = page.locator(".sidecart-foot input");
+        await promoInput.fill("FIRST10", mobileForce);
+        await page.locator(".sidecart-foot button", { hasText: "Apply" }).click(mobileForce);
+        await page.waitForTimeout(400);
+        await page.locator(".sidecart-foot .btn-primary", { hasText: "Proceed to Checkout" }).click(mobileForce);
+        await page.waitForURL("**/checkout", { timeout: 12000 });
+      });
+
+      // 6. CHECKOUT (Arrived via SPA transition; measure interaction/CLS/submit cleanly)
+      await captureStep("checkout", false, async () => {
+        await resetInPageMetrics(page);
+        await page.locator('input[placeholder="Email address *"]').fill(`synthetic-${iteration}@example.com`);
+        await page.locator('input[placeholder="Full name *"]').fill(`Synthetic Runner ${iteration}`);
+        await page.locator('input[placeholder="Street address *"]').fill("742 Specialty Roastery Way");
+        await page.locator('input[placeholder="City *"]').fill("Portland");
+        await page.locator('input[placeholder="State / Region"]').fill("OR");
+        await page.locator('input[placeholder="Postal code"]').fill("97205");
+
+        if (completeCheckout) {
+          await page.locator('button[type="submit"]', { hasText: "Place Order" }).click();
+          await page.locator("text=ORDER CONFIRMED").waitFor({ state: "visible", timeout: 15000 });
+          const bodyText = await page.locator(".checkout-card").innerText();
+          const match = bodyText.match(/RC-\d{8}-\d{4}/);
+          if (match) {
+            orderNumber = match[0];
+          }
+        }
+      });
+    }
 
     return {
       iteration,
@@ -331,6 +498,7 @@ async function runSingleIteration(
       steps,
     };
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     if (context) {
       await context.close().catch(() => {});
     }
@@ -349,6 +517,8 @@ export async function runBrowserSimulation(
   );
   const networkProfile: NetworkProfile = opts.networkProfile ?? "4g";
   const cpuSlowdownRate = Math.min(Math.max(1, opts.cpuSlowdownRate ?? 4), 6);
+  const device: DeviceProfile = opts.device ?? "desktop";
+  const scenario: BrowserScenario = opts.scenario ?? "happy-path";
   const storefrontUrl = (opts.storefrontUrl || cfg.storefrontUrl).replace(/\/$/, "");
   const completeCheckout = opts.completeCheckout ?? true;
 
@@ -383,7 +553,10 @@ export async function runBrowserSimulation(
           storefrontUrl,
           networkProfile,
           cpuSlowdownRate,
-          completeCheckout
+          device,
+          scenario,
+          completeCheckout,
+          signal
         );
         results.push(res);
       }
@@ -430,6 +603,8 @@ export async function runBrowserSimulation(
     concurrency,
     network_profile: networkProfile,
     cpu_slowdown_rate: cpuSlowdownRate,
+    device,
+    scenario,
     orders_created: ordersCreated,
     overall: {
       journey_duration_ms: summarizeNumbers(results.map((r) => r.total_duration_ms), 1),

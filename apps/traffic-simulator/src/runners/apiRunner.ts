@@ -48,10 +48,19 @@ export async function runApiBurst(
   traceCtx?: RunTraceContext
 ): Promise<ApiRunSummary> {
   const profile: ApiProfile = opts.profile && PROFILES[opts.profile] ? opts.profile : "mixed";
+  const anonymous = Boolean(opts.anonymous);
   const totalRequests = Math.min(Math.max(1, opts.requests ?? 40), 2000);
   const concurrency = Math.min(Math.max(1, opts.concurrency ?? 8), 50);
   const baseUrl = (opts.apiUrl || cfg.apiUrl).replace(/\/$/, "");
   const targets = PROFILES[profile];
+
+  // Security: only send x-synthetic-traffic-key to our configured API origin (and never when anonymous=true)
+  let allowSyntheticHeader = false;
+  if (!anonymous) {
+    try {
+      allowSyntheticHeader = new URL(baseUrl).origin === new URL(cfg.apiUrl).origin;
+    } catch {}
+  }
 
   const latencies: number[] = [];
   const statusCodes: Record<string, number> = {};
@@ -77,9 +86,10 @@ export async function runApiBurst(
       }
 
       try {
-        const reqHeaders: Record<string, string> = {
-          "x-synthetic-traffic-key": cfg.syntheticTrafficKey,
-        };
+        const reqHeaders: Record<string, string> = {};
+        if (allowSyntheticHeader) {
+          reqHeaders["x-synthetic-traffic-key"] = cfg.syntheticTrafficKey;
+        }
         if (traceCtx) {
           reqHeaders["traceparent"] = `00-${traceCtx.traceId}-${randomHex(8)}-01`;
         }
@@ -127,6 +137,7 @@ export async function runApiBurst(
 
   return {
     profile,
+    anonymous,
     requests_completed: latencies.length,
     concurrency: workerCount,
     duration_ms: Math.round(durationMs),

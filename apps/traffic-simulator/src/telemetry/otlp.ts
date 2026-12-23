@@ -132,6 +132,8 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       const baseAttrs = {
         network_profile: s.network_profile,
         cpu_slowdown_rate: String(s.cpu_slowdown_rate),
+        "device.class": s.device || "desktop",
+        scenario: s.scenario || "happy-path",
       };
 
       addGauge("synthetic.browser.journey.duration_ms", "ms", s.overall.journey_duration_ms.p75, baseAttrs);

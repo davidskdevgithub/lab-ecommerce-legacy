@@ -1,6 +1,8 @@
 export type RunMode = "browser" | "api";
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type NetworkProfile = "4g" | "slow-4g" | "none";
+export type DeviceProfile = "desktop" | "mobile";
+export type BrowserScenario = "happy-path" | "edge-cases";
 export type ApiProfile = "mixed" | "catalog" | "pdp-waterfall" | "search";
 
 export interface PercentileStats {
@@ -18,6 +20,8 @@ export interface BrowserRunOptions {
   concurrency?: number;
   networkProfile?: NetworkProfile;
   cpuSlowdownRate?: number;
+  device?: DeviceProfile;
+  scenario?: BrowserScenario;
   storefrontUrl?: string;
   completeCheckout?: boolean;
 }
@@ -26,6 +30,7 @@ export interface ApiRunOptions {
   requests?: number;
   concurrency?: number;
   profile?: ApiProfile;
+  anonymous?: boolean;
   apiUrl?: string;
 }
 
@@ -80,6 +85,8 @@ export interface BrowserRunSummary {
   concurrency: number;
   network_profile: NetworkProfile;
   cpu_slowdown_rate: number;
+  device: DeviceProfile;
+  scenario: BrowserScenario;
   orders_created: string[];
   overall: {
     journey_duration_ms: PercentileStats;
@@ -99,6 +106,7 @@ export interface BrowserRunSummary {
 
 export interface ApiRunSummary {
   profile: ApiProfile;
+  anonymous: boolean;
   requests_completed: number;
   concurrency: number;
   duration_ms: number;
