@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { clientApiFetch } from "../lib/api";
+import { trackFunnelEvent } from "../lib/rum/client";
 
 const CartContext = createContext(null);
 
@@ -33,6 +34,7 @@ export function CartProvider({ children }) {
         "/api/cart?shipping_method=" + encodeURIComponent(shippingMethod)
       );
       setCart(data);
+      trackFunnelEvent("promo_applied");
       return data;
     } catch (err) {
       setError(err.message);
@@ -54,6 +56,8 @@ export function CartProvider({ children }) {
       });
       setCart(data);
       setIsOpen(true);
+      trackFunnelEvent("add_to_cart");
+      trackFunnelEvent("sidecart_opened");
       return data;
     } catch (err) {
       setError(err.message);
@@ -72,6 +76,7 @@ export function CartProvider({ children }) {
         body: JSON.stringify(payload),
       });
       setCart(data);
+      trackFunnelEvent("promo_applied");
       return data;
     } catch (err) {
       setError(err.message);
@@ -89,6 +94,7 @@ export function CartProvider({ children }) {
         method: "DELETE",
       });
       setCart(data);
+      trackFunnelEvent("promo_applied");
       return data;
     } catch (err) {
       setError(err.message);
@@ -107,6 +113,7 @@ export function CartProvider({ children }) {
         body: JSON.stringify({ code }),
       });
       setCart(data);
+      trackFunnelEvent("promo_applied");
       return data;
     } catch (err) {
       setError(err.message);
@@ -123,7 +130,10 @@ export function CartProvider({ children }) {
         setCart,
         isOpen,
         setIsOpen,
-        openCart: () => setIsOpen(true),
+        openCart: () => {
+          setIsOpen(true);
+          trackFunnelEvent("sidecart_opened");
+        },
         closeCart: () => setIsOpen(false),
         loading,
         error,

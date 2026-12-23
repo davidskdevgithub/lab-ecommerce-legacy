@@ -5,6 +5,7 @@ import PromoBanner from "../components/PromoBanner";
 import Header from "../components/Header";
 import Sidecart from "../components/Sidecart";
 import Footer from "../components/Footer";
+import RumProvider from "../components/RumProvider";
 
 export const metadata = {
   title: "Roastery — Specialty Coffee",
@@ -34,6 +35,7 @@ export default async function RootLayout({ children }) {
         />
       </head>
       <body>
+        <RumProvider />
         <CartProvider>
           {/* PromoBanner injects late client-side above Header causing measurable CLS */}
           <PromoBanner />

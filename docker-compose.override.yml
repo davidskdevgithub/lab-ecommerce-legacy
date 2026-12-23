@@ -16,3 +16,11 @@ services:
   traffic-simulator:
     ports:
       - "127.0.0.1:3001:3001"
+
+  otel-collector:
+    command: ["--config=/etc/otelcol-contrib/config-local.yaml"]
+    ports:
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    environment:
+      DEPLOY_ENV: local

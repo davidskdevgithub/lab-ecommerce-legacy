@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { clientApiFetch, formatMoney } from "../../../lib/api";
+import { trackFunnelEvent } from "../../../lib/rum/client";
 import { useCart } from "../../../context/CartContext";
 import { calculatePdpOffer } from "../../../lib/pdpPricing";
 import { runHeavyVariantRecalculation } from "../../../lib/legacySlowWork";
@@ -142,6 +143,7 @@ export default function ProductDetailPage({ params }) {
     runHeavyVariantRecalculation(variants, match);
     setSelectedWeight(w);
     if (match) setSelectedVariantId(match.id);
+    trackFunnelEvent("variant_selected");
   }
 
   function selectGrind(g) {
@@ -151,11 +153,13 @@ export default function ProductDetailPage({ params }) {
     runHeavyVariantRecalculation(variants, match);
     setSelectedGrind(g);
     if (match) setSelectedVariantId(match.id);
+    trackFunnelEvent("variant_selected");
   }
 
   function selectDirectVariant(v) {
     runHeavyVariantRecalculation(variants, v);
     setSelectedVariantId(v.id);
+    trackFunnelEvent("variant_selected");
   }
 
   function selectPurchaseType(nextType) {

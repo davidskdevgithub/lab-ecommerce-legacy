@@ -1,4 +1,5 @@
 // Deliberate legacy client/server API helper (plain JavaScript, no types, no caching)
+import { beginClientFetchSpan, endClientFetchSpan } from "./rum/client";
 
 export function getServerApiBase() {
   return (
@@ -41,7 +42,19 @@ export async function serverApiGet(path, incomingHeaders) {
     if (synthKey) {
       reqHeaders["x-synthetic-traffic-key"] = synthKey;
     }
+    const incomingTraceparent = incomingHeaders.get("traceparent");
+    if (incomingTraceparent) {
+      reqHeaders["traceparent"] = incomingTraceparent;
+    }
   }
+  // Propagate active OTel SSR span context to Go API when instrumentation is active
+  try {
+    const otel = globalThis.__STOREFRONT_OTEL_API__;
+    if (otel && otel.propagation && otel.context) {
+      otel.propagation.inject(otel.context.active(), reqHeaders);
+    }
+  } catch {}
+
   // Deliberate legacy antipattern: cache: 'no-store' on every SSR fetch
   const res = await fetch(base + path, {
     cache: "no-store",
@@ -65,11 +78,31 @@ export async function clientApiFetch(path, options = {}) {
   if (sessionId && !headers["x-cart-session"]) {
     headers["x-cart-session"] = sessionId;
   }
-  const res = await fetch(base + path, {
-    ...options,
-    headers,
-  });
+
+  const spanCtx =
+    typeof window !== "undefined" ? beginClientFetchSpan(path, options.method || "GET") : null;
+  if (spanCtx && !headers["traceparent"]) {
+    headers["traceparent"] = spanCtx.traceparent;
+  }
+
+  let res;
+  try {
+    res = await fetch(base + path, {
+      ...options,
+      headers,
+    });
+  } catch (networkErr) {
+    if (spanCtx) {
+      endClientFetchSpan(spanCtx, 0, 0, networkErr?.message || "network_error");
+    }
+    throw networkErr;
+  }
+
   const text = await res.text();
+  if (spanCtx) {
+    endClientFetchSpan(spanCtx, res.status, text.length, res.ok ? "" : `status_${res.status}`);
+  }
+
   let data = null;
   try {
     data = JSON.parse(text);

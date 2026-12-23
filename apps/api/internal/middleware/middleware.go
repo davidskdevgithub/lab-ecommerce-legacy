@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type contextKey string
@@ -61,8 +64,8 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			}
 
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, x-synthetic-traffic-key, x-cart-session")
-			w.Header().Set("Access-Control-Expose-Headers", "Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, x-synthetic-traffic-key, x-cart-session, traceparent, tracestate")
+			w.Header().Set("Access-Control-Expose-Headers", "Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, Server-Timing")
 
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -87,9 +90,13 @@ func SimulatedLatency(baseMS int) func(http.Handler) http.Handler {
 					span = 1
 				}
 				delay := time.Duration(minMS+rand.IntN(span+1)) * time.Millisecond
+				_, simSpan := otel.Tracer("ecommerce-api/middleware").Start(r.Context(), "middleware.simulated_latency")
+				simSpan.SetAttributes(attribute.Int64("simulated.latency_ms", delay.Milliseconds()))
 				select {
 				case <-time.After(delay):
+					simSpan.End()
 				case <-r.Context().Done():
+					simSpan.End()
 					return
 				}
 			}

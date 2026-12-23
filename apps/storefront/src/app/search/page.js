@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { clientApiFetch } from "../../lib/api";
+import { trackFunnelEvent } from "../../lib/rum/client";
 import ProductCard from "../../components/ProductCard";
 import { runHeavyCatalogTransform } from "../../lib/legacySlowWork";
 
@@ -29,6 +30,7 @@ function SearchInner() {
 
     setLoading(true);
     setRequestCount((c) => c + 1);
+    trackFunnelEvent("search_performed");
 
     clientApiFetch("/api/search?q=" + encodeURIComponent(trimmed))
       .then((data) => {

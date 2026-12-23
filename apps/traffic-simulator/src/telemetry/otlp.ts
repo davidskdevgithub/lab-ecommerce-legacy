@@ -1,0 +1,198 @@
+import type { ApiRunSummary, BrowserRunSummary, RunRecord } from "../types.ts";
+import {
+  buildCumulativeSumMetric,
+  buildGaugeMetric,
+  counterKey,
+  randomHex,
+  toOtlpAttrs,
+  type PrimitiveAttrValue,
+} from "./otlpEncode.ts";
+
+export { randomHex };
+
+export interface RunTraceContext {
+  traceId: string;
+  spanId: string;
+  startTimeMs: number;
+}
+
+export interface TelemetryExporter {
+  startRunTrace(): RunTraceContext;
+  recordCompletedRun(record: RunRecord, traceCtx: RunTraceContext): Promise<void>;
+}
+
+export class OtlpSimulatorTelemetry implements TelemetryExporter {
+  private readonly processStartNano = String(Date.now() * 1_000_000);
+  private readonly cumulativeCounters = new Map<string, number>();
+
+  constructor(
+    private readonly endpoint: string,
+    private readonly appVersion: string,
+    private readonly deployEnv: string
+  ) {}
+
+  startRunTrace(): RunTraceContext {
+    return {
+      traceId: randomHex(16),
+      spanId: randomHex(8),
+      startTimeMs: Date.now(),
+    };
+  }
+
+  async recordCompletedRun(record: RunRecord, traceCtx: RunTraceContext): Promise<void> {
+    const base = this.endpoint.replace(/\/$/, "");
+    if (!base) return;
+
+    const nowNano = String(Date.now() * 1_000_000);
+    const resourceAttrs = toOtlpAttrs({
+      "service.name": "traffic-simulator",
+      "service.version": this.appVersion,
+      "deployment.environment.name": this.deployEnv,
+    });
+
+    const metrics: Array<Record<string, unknown>> = [];
+    const pushGauge = (
+      name: string,
+      unit: string,
+      value: number | null | undefined,
+      attrs: Record<string, PrimitiveAttrValue>
+    ) => {
+      if (value === null || value === undefined || !Number.isFinite(value)) return;
+      metrics.push(buildGaugeMetric(name, unit, value, nowNano, attrs));
+    };
+    const pushCounter = (name: string, delta: number, attrs: Record<string, PrimitiveAttrValue>) => {
+      if (!Number.isFinite(delta) || delta < 0) return;
+      const key = counterKey(name, attrs);
+      const next = (this.cumulativeCounters.get(key) || 0) + delta;
+      this.cumulativeCounters.set(key, next);
+      metrics.push(buildCumulativeSumMetric(name, next, this.processStartNano, nowNano, attrs));
+    };
+
+    pushCounter("synthetic.runs_total", 1, { mode: record.mode, status: record.status });
+
+    if (record.mode === "browser" && record.summary) {
+      this.collectBrowserMetrics(record.summary as BrowserRunSummary, pushGauge, pushCounter);
+    } else if (record.mode === "api" && record.summary) {
+      this.collectApiMetrics(record.summary as ApiRunSummary, pushGauge, pushCounter);
+    }
+
+    const metricsPayload = {
+      resourceMetrics: [
+        {
+          resource: { attributes: resourceAttrs },
+          scopeMetrics: [{ scope: { name: "traffic-simulator", version: "0.1.0" }, metrics }],
+        },
+      ],
+    };
+
+    const endMs = Math.max(Date.now(), traceCtx.startTimeMs + 1);
+    const tracePayload = {
+      resourceSpans: [
+        {
+          resource: { attributes: resourceAttrs },
+          scopeSpans: [
+            {
+              scope: { name: "traffic-simulator", version: "0.1.0" },
+              spans: [
+                {
+                  traceId: traceCtx.traceId,
+                  spanId: traceCtx.spanId,
+                  parentSpanId: "",
+                  name: `synthetic.run ${record.mode}`,
+                  kind: 1,
+                  startTimeUnixNano: String(traceCtx.startTimeMs * 1_000_000),
+                  endTimeUnixNano: String(endMs * 1_000_000),
+                  attributes: toOtlpAttrs({
+                    "run.id": record.id,
+                    "run.mode": record.mode,
+                    "run.status": record.status,
+                    "traffic.type": "synthetic",
+                  }),
+                  status: { code: record.status === "failed" ? 2 : 1, message: record.error || "" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    await Promise.all([
+      this.postJson(`${base}/v1/metrics`, metricsPayload),
+      this.postJson(`${base}/v1/traces`, tracePayload),
+    ]);
+  }
+
+  private collectBrowserMetrics(
+    s: BrowserRunSummary,
+    pushGauge: (name: string, unit: string, v: number | null | undefined, attrs: Record<string, PrimitiveAttrValue>) => void,
+    pushCounter: (name: string, delta: number, attrs: Record<string, PrimitiveAttrValue>) => void
+  ) {
+    const baseAttrs = {
+      network_profile: s.network_profile,
+      cpu_slowdown_rate: String(s.cpu_slowdown_rate),
+      "device.class": s.device || "desktop",
+      scenario: s.scenario || "happy-path",
+    };
+
+    pushGauge("synthetic.browser.journey.duration_ms", "ms", s.overall.journey_duration_ms.p75, baseAttrs);
+    pushGauge("synthetic.browser.journey.transfer_bytes", "By", s.overall.transfer_bytes_per_journey.p75, baseAttrs);
+    pushGauge("synthetic.browser.journey.requests", "1", s.overall.requests_per_journey.p75, baseAttrs);
+
+    const totalErrors =
+      s.overall.console_errors_total + s.overall.page_errors_total + s.overall.http_errors_total;
+    pushCounter("synthetic.browser.errors_total", totalErrors, { ...baseAttrs, kind: "all" });
+    pushCounter("synthetic.browser.iterations_total", s.iterations_succeeded, { ...baseAttrs, outcome: "succeeded" });
+    pushCounter("synthetic.browser.iterations_total", s.iterations_failed, { ...baseAttrs, outcome: "failed" });
+
+    for (const [step, agg] of Object.entries(s.by_step)) {
+      const stepAttrs = { ...baseAttrs, "route.template": step };
+      if (agg.lcp_ms.count > 0) pushGauge("synthetic.browser.step.lcp_ms", "ms", agg.lcp_ms.p75, stepAttrs);
+      if (agg.inp_ms.count > 0) pushGauge("synthetic.browser.step.inp_ms", "ms", agg.inp_ms.p75, stepAttrs);
+      if (agg.ttfb_ms.count > 0) pushGauge("synthetic.browser.step.ttfb_ms", "ms", agg.ttfb_ms.p75, stepAttrs);
+      pushGauge("synthetic.browser.step.cls", "1", agg.cls.p75, stepAttrs);
+      pushGauge("synthetic.browser.step.duration_ms", "ms", agg.duration_ms.p75, stepAttrs);
+      pushGauge("synthetic.browser.step.transfer_bytes", "By", agg.transfer_bytes.p75, stepAttrs);
+      pushGauge("synthetic.browser.step.request_count", "1", agg.request_count.p75, stepAttrs);
+    }
+  }
+
+  private collectApiMetrics(
+    s: ApiRunSummary,
+    pushGauge: (name: string, unit: string, v: number | null | undefined, attrs: Record<string, PrimitiveAttrValue>) => void,
+    pushCounter: (name: string, delta: number, attrs: Record<string, PrimitiveAttrValue>) => void
+  ) {
+    const profileAttrs = { profile: s.profile };
+    pushGauge("synthetic.api.throughput_rps", "1/s", s.throughput_rps, profileAttrs);
+    pushGauge("synthetic.api.latency_p50_ms", "ms", s.latency_ms.p50, profileAttrs);
+    pushGauge("synthetic.api.latency_p75_ms", "ms", s.latency_ms.p75, profileAttrs);
+    pushGauge("synthetic.api.latency_p95_ms", "ms", s.latency_ms.p95, profileAttrs);
+    pushGauge("synthetic.api.total_bytes", "By", s.total_bytes, profileAttrs);
+    pushCounter("synthetic.api.requests_total", s.requests_completed, profileAttrs);
+    pushCounter("synthetic.api.errors_total", s.error_count, profileAttrs);
+
+    for (const [endpoint, ep] of Object.entries(s.by_endpoint)) {
+      pushGauge("synthetic.api.endpoint.latency_p95_ms", "ms", ep.latency_ms.p95, { ...profileAttrs, endpoint });
+    }
+  }
+
+  private async postJson(url: string, body: unknown): Promise<void> {
+    try {
+      await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch {
+      // Non-fatal: simulator stays resilient when collector is unavailable
+    }
+  }
+}
+
+export class NoopSimulatorTelemetry implements TelemetryExporter {
+  startRunTrace(): RunTraceContext {
+    return { traceId: randomHex(16), spanId: randomHex(8), startTimeMs: Date.now() };
+  }
+  async recordCompletedRun(): Promise<void> {}
+}

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	"github.com/lab-ecommerce-legacy/api/internal/handlers"
 	"github.com/lab-ecommerce-legacy/api/internal/middleware"
 	"github.com/lab-ecommerce-legacy/api/internal/seed"
+	"github.com/lab-ecommerce-legacy/api/internal/telemetry"
 )
 
 func main() {
@@ -36,6 +38,18 @@ func main() {
 	if cfg.DatabaseURL == "" {
 		log.Fatal("DATABASE_URL is required")
 	}
+
+	otelProviders, err := telemetry.Init(context.Background(), cfg)
+	if err != nil {
+		log.Printf("warning: opentelemetry initialization failed (continuing without OTLP): %v", err)
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := otelProviders.Shutdown(sctx); err != nil {
+			log.Printf("telemetry shutdown error: %v", err)
+		}
+	}()
 
 	conn, err := db.Open(cfg.DatabaseURL)
 	if err != nil {
@@ -61,10 +75,15 @@ func main() {
 	limiter := middleware.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst)
 
 	// Middleware order (outermost to innermost):
-	// CORS -> SyntheticAuth -> RateLimiter -> SimulatedLatency -> Mux
+	// CORS -> SyntheticAuth -> Observability -> RateLimiter -> SimulatedLatency -> Mux
+	var reqLogger = slog.Default()
+	if otelProviders != nil && otelProviders.Logger != nil {
+		reqLogger = otelProviders.Logger
+	}
 	var handler http.Handler = mux
 	handler = middleware.SimulatedLatency(cfg.SimulatedLatencyMS)(handler)
 	handler = limiter.Middleware(handler)
+	handler = middleware.Observability(reqLogger)(handler)
 	handler = middleware.SyntheticAuth(cfg.SyntheticTrafficKey)(handler)
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
 

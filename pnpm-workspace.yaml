@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
 
-ignoredBuiltDependencies:
-  - sharp
+allowBuilds:
+  protobufjs: false
+  sharp: false
