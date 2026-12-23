@@ -2,7 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { clientApiFetch, formatMoney } from "../../../lib/api";
-import { trackFunnelEvent } from "../../../lib/rum";
+import { trackFunnelEvent } from "../../../lib/rum/client";
 import { useCart } from "../../../context/CartContext";
 import { calculatePdpOffer } from "../../../lib/pdpPricing";
 import { runHeavyVariantRecalculation } from "../../../lib/legacySlowWork";

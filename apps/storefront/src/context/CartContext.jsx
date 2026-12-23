@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { clientApiFetch } from "../lib/api";
-import { trackFunnelEvent } from "../lib/rum";
+import { trackFunnelEvent } from "../lib/rum/client";
 
 const CartContext = createContext(null);
 

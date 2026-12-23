@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { clientApiFetch } from "../../lib/api";
-import { trackFunnelEvent } from "../../lib/rum";
+import { trackFunnelEvent } from "../../lib/rum/client";
 import ProductCard from "../../components/ProductCard";
 import { runHeavyCatalogTransform } from "../../lib/legacySlowWork";
 

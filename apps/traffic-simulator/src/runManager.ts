@@ -1,6 +1,6 @@
 import type { CreateRunRequest, RunRecord, SimulatorConfig } from "./types.ts";
 import { runApiBurst } from "./runners/apiRunner.ts";
-import { runBrowserSimulation } from "./runners/browserRunner.ts";
+import { runBrowserSimulation } from "./runners/browser/browserRunner.ts";
 import { MemoryRunStore, type RunExportFilter, type RunStore } from "./store/runStore.ts";
 import { NoopSimulatorTelemetry, type TelemetryExporter } from "./telemetry/otlp.ts";
 

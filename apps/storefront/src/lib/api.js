@@ -1,5 +1,5 @@
 // Deliberate legacy client/server API helper (plain JavaScript, no types, no caching)
-import { beginClientFetchSpan, endClientFetchSpan } from "./rum";
+import { beginClientFetchSpan, endClientFetchSpan } from "./rum/client";
 
 export function getServerApiBase() {
   return (

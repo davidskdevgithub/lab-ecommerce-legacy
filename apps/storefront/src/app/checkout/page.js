@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "../../context/CartContext";
 import { clientApiFetch, formatMoney } from "../../lib/api";
-import { trackFunnelEvent } from "../../lib/rum";
+import { trackFunnelEvent } from "../../lib/rum/client";
 
 // DUPLICATED BUSINESS LOGIC COPY #3 (Checkout inline calculation)
 // Intentionally duplicated with a subtle legacy drift: checks free shipping on
