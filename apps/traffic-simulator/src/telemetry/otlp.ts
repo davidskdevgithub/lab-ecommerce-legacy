@@ -117,10 +117,51 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       ],
     };
 
-    await Promise.all([
+    const logRecords: Array<Record<string, unknown>> = [];
+    if (record.mode === "browser" && record.summary) {
+      const s = record.summary as BrowserRunSummary;
+      for (const iter of s.iterations) {
+        if (iter.ok) continue;
+        const lastStep = iter.steps[iter.steps.length - 1]?.step || "init";
+        const errSummary = (iter.error || "iteration_failed").replace(/\s+/g, " ").slice(0, 300);
+        logRecords.push({
+          timeUnixNano: nowNano,
+          severityNumber: 17,
+          severityText: "ERROR",
+          body: {
+            stringValue: `synthetic.browser.iteration_failed device=${s.device} scenario=${s.scenario} after_step=${lastStep} error=${errSummary}`,
+          },
+          traceId: traceCtx.traceId,
+          spanId: traceCtx.spanId,
+          attributes: toOtlpAttrs({
+            "run.id": record.id,
+            "device.class": s.device,
+            scenario: s.scenario,
+            "last.completed_step": lastStep,
+            "traffic.type": "synthetic",
+          }),
+        });
+      }
+    }
+
+    const exports: Array<Promise<void>> = [
       this.postJson(`${base}/v1/metrics`, metricsPayload),
       this.postJson(`${base}/v1/traces`, tracePayload),
-    ]);
+    ];
+    if (logRecords.length > 0) {
+      exports.push(
+        this.postJson(`${base}/v1/logs`, {
+          resourceLogs: [
+            {
+              resource: { attributes: resourceAttrs },
+              scopeLogs: [{ scope: { name: "traffic-simulator", version: "0.1.0" }, logRecords }],
+            },
+          ],
+        })
+      );
+    }
+
+    await Promise.all(exports);
   }
 
   private collectBrowserMetrics(

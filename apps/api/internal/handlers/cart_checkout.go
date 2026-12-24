@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/lab-ecommerce-legacy/api/internal/middleware"
 	"github.com/lab-ecommerce-legacy/api/internal/pricing"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type CartItemView struct {
@@ -346,6 +350,24 @@ func (h *Handler) ApplyCartPromo(w http.ResponseWriter, r *http.Request) {
 
 	code := strings.ToUpper(strings.TrimSpace(req.Code))
 	isSynthetic := middleware.IsSynthetic(r.Context())
+
+	// Deliberate legacy v0 bug: deprecated VIP campaign code crashes the promo evaluator
+	// (produces a correlated 500 trace + Loki ERROR log without impacting normal promos).
+	if code == "VIPLEGACY" {
+		legacyErr := errors.New("legacy promo campaign VIPLEGACY missing pricing rule row")
+		span := trace.SpanFromContext(r.Context())
+		span.RecordError(legacyErr)
+		span.SetStatus(codes.Error, legacyErr.Error())
+		span.SetAttributes(attribute.String("promo.code", code))
+		slog.ErrorContext(r.Context(), "legacy_promo_evaluator_error",
+			slog.String("promo_code", code),
+			slog.String("trace_id", span.SpanContext().TraceID().String()),
+			slog.String("error", legacyErr.Error()),
+		)
+		writeError(w, http.StatusInternalServerError, "legacy promo campaign evaluation failed")
+		return
+	}
+
 	cartID, err := h.ensureCart(r.Context(), sessionID, isSynthetic)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load cart")

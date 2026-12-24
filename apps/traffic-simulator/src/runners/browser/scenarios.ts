@@ -113,12 +113,17 @@ async function runEdgeCasesScenario(ctx: ScenarioContext): Promise<string | unde
     await page.locator(".sidecart-drawer").waitFor({ state: "visible", timeout: 12000 });
   });
 
-  // Invalid promo code (expected 4xx) + item removal
+  // Invalid promo code (expected 400) + deprecated legacy promo (expected 500 correlated trace) + item removal
   await captureStep("sidecart", false, async () => {
     await resetInPageMetrics(page);
     await page.locator(".sidecart-foot input").fill("INVALID99", { force: true });
     await page.locator(".sidecart-foot button", { hasText: "Apply" }).click({ force: true });
     await page.waitForTimeout(400);
+
+    await page.locator(".sidecart-foot input").fill("VIPLEGACY", { force: true });
+    await page.locator(".sidecart-foot button", { hasText: "Apply" }).click({ force: true });
+    await page.waitForTimeout(400);
+
     const removeControl = page.locator(".sidecart-item", { hasText: "×" }).locator("text=×").first();
     if (await removeControl.isVisible().catch(() => false)) {
       await removeControl.click({ force: true });
@@ -126,13 +131,19 @@ async function runEdgeCasesScenario(ctx: ScenarioContext): Promise<string | unde
     }
   });
 
-  // Zero-results search with rapid typing
+  // Search: 1) realistic flavor-note query hitting zero results (ILIKE limitation -> search_zero_results)
+  //         2) unescaped regex metacharacter query ("roast [light") triggering v0 white-screen JS crash
   await captureStep("search", true, async () => {
     await page.goto(storefrontUrl + "/search", { waitUntil: "load" });
     const input = page.locator(".search-page-input");
     await input.click();
-    await input.pressSequentially("zzzznotacoffee", { delay: 30 });
-    await page.waitForTimeout(500);
+    await input.pressSequentially("fruity", { delay: 30 });
+    await page.locator("text=No exact substring matches found").waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(300);
+
+    await input.fill("roast [light");
+    // Give RUM client a brief tick to flush the fatal JS error beacon to /api/rum
+    await page.waitForTimeout(600);
   });
 
   // Checkout empty-bag state

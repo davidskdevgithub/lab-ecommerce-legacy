@@ -11,6 +11,7 @@ export const ALLOWED_HTTP_METHODS = new Set(["GET", "POST", "PATCH", "PUT", "DEL
 export const ALLOWED_FUNNEL_EVENTS = new Set([
   "page_view",
   "search_performed",
+  "search_zero_results",
   "variant_selected",
   "add_to_cart",
   "sidecart_opened",

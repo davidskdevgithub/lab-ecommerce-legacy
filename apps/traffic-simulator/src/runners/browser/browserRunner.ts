@@ -88,7 +88,9 @@ async function runSingleIteration(
 
     await context.addInitScript(CWV_INIT_SCRIPT);
     const page = await context.newPage();
-    page.setDefaultTimeout(35000);
+    // Use a tighter action timeout on mobile happy-path so v0's real sticky-header
+    // interception bug fails fast and cleanly without wasting 35s of Chromium CPU.
+    page.setDefaultTimeout(device === "mobile" && scenario === "happy-path" ? 12000 : 35000);
 
     const cdp = await context.newCDPSession(page);
     if (networkProfile !== "none") {
