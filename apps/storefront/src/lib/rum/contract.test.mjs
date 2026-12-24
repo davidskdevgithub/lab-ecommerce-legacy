@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ALLOWED_ENDPOINT_TEMPLATES,
+  ALLOWED_FUNNEL_EVENTS,
   finiteNumber,
   normalizeApiEndpoint,
   normalizeRating,
@@ -46,6 +47,7 @@ describe("RUM contract — route and endpoint cardinality normalization", () => 
     for (const s of samples) {
       assert.equal(ALLOWED_ENDPOINT_TEMPLATES.has(normalizeApiEndpoint(s)), true);
     }
+    assert.equal(ALLOWED_FUNNEL_EVENTS.has("search_zero_results"), true);
   });
 });
 

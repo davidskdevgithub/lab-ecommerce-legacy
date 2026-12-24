@@ -122,6 +122,8 @@ export function trackFrontendError(kind, message) {
     kind,
     message: String(message || "unknown_error").slice(0, 200),
   });
+  // Flush immediately so fatal render crashes still report before unmount/teardown
+  transport.flush(false);
 }
 
 export function beginClientFetchSpan(path, method = "GET") {

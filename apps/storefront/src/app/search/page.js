@@ -42,6 +42,9 @@ function SearchInner() {
         );
         setResults(transformed.items);
         setLastResolvedQuery(data.query || trimmed);
+        if (transformed.items.length === 0) {
+          trackFunnelEvent("search_zero_results");
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -61,6 +64,15 @@ function SearchInner() {
     setQuery(next);
     runSearch(next);
   }
+
+  // Deliberate legacy bug: unescaped RegExp construction in render without an ErrorBoundary.
+  // Normal searches work fine, while regex metacharacters like "roast [light" crash the page.
+  const activeQuery = query.trim();
+  const matchPreviewPattern = activeQuery ? new RegExp(activeQuery, "gi") : null;
+  const matchedTitles =
+    matchPreviewPattern && results.length > 0
+      ? results.filter((p) => matchPreviewPattern.test(p.name || "")).length
+      : 0;
 
   return (
     <div className="page-container">
@@ -89,7 +101,7 @@ function SearchInner() {
           {loading ? "Searching..." : null}
           {!loading && lastResolvedQuery ? (
             <span>
-              Showing {results.length} results for &ldquo;{lastResolvedQuery}&rdquo; ({requestCount} requests fired)
+              Showing {results.length} results for &ldquo;{lastResolvedQuery}&rdquo; ({matchedTitles} exact title matches · {requestCount} requests fired)
             </span>
           ) : null}
         </div>
