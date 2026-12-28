@@ -44,7 +44,7 @@
       "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] },
       "targets": [
         {
-          "expr": "avg by (container_name) (container_cpu_percent)",
+          "expr": "avg by (container_name) (container_cpu_utilization_ratio) * 100",
           "legendFormat": "{{container_name}}"
         }
       ]
