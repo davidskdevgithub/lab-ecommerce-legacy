@@ -1,6 +1,6 @@
 # Metrics Catalog (verificado contra Mimir / Loki / Tempo)
 
-Referencia de consulta para el puente **MCP de Grafana** (`grafana/mcp-grafana`, `--disable-write`, Service Account `mcp-readonly` con rol `Viewer`). Todos los nombres y valores de labels de este archivo se verificaron contra el stack real (`broadbullfrog3255`), no contra el código.
+Referencia de consulta para el puente **MCP de Grafana** (cómo instalarlo y registrarlo: [`mcp-setup.md`](./mcp-setup.md)) (`grafana/mcp-grafana`, `--disable-write`, Service Account `mcp-readonly` con rol `Viewer`). Todos los nombres y valores de labels de este archivo se verificaron contra el stack real (`broadbullfrog3255`), no contra el código.
 
 ## 1. Datasources — pasar el UID siempre
 
