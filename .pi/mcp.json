@@ -1,0 +1,15 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "grafana": {
+      "command": "uvx",
+      "args": ["mcp-grafana", "--disable-write"],
+      "env": {
+        "GRAFANA_URL": "${GRAFANA_URL}",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "${GRAFANA_SERVICE_ACCOUNT_TOKEN}"
+      },
+      "exposure": "deferred",
+      "description": "Query Grafana Cloud for lab-ecommerce-legacy: Prometheus/Mimir metrics (PromQL), Loki logs, dashboards and datasource health."
+    }
+  }
+}
