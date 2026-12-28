@@ -263,7 +263,7 @@
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 32 },
       "targets": [
         {
-          "expr": "{service_name=\"storefront-web\"} |= \"cwv.\" or {service_name=\"storefront-web\"} |= \"frontend.error\""
+          "expr": "{service_name=\"storefront-web\"} |~ `cwv\\.|frontend\\.error`"
         }
       ]
     }
