@@ -116,7 +116,7 @@
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 18 },
       "targets": [
         {
-          "expr": "avg by (profile) (synthetic_api_throughput_rps{service_version=~\"$version\"})",
+          "expr": "avg by (profile) (synthetic_api_throughput_rps_per_second{service_version=~\"$version\"})",
           "legendFormat": "RPS ({{profile}})"
         },
         {
