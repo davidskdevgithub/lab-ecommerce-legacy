@@ -39,6 +39,8 @@ export GRAFANA_SERVICE_ACCOUNT_TOKEN="glsa_..."
 
 Para que persistan, agregalas a tu perfil de shell (`~/.zshrc`, `~/.bashrc`).
 
+> **Si tu agente es una app GUI** (Antigravity, un IDE, una app de escritorio), exportar en el shell no alcanza: en macOS las apps abiertas desde Finder o el Dock no heredan `~/.zshrc`. Para esos clientes usá valores literales en su config global, que no se versiona (ver §6).
+
 > **No las pongas en `.env`.** El `.env` del repo lo consume `docker compose` (Postgres, API, storefront). El proceso del agente **no lo lee**: si las dejás ahí, el MCP falla con `Failed to resolve MCP server "grafana" env "GRAFANA_URL" from environment variable` y vas a perder tiempo buscando el problema en el lugar equivocado.
 >
 > Tampoco hay un `.env` que el agente cargue automáticamente. Tienen que estar en el entorno del proceso que lo inicia.
@@ -72,28 +74,33 @@ La exposición `deferred` es deliberada: las tools no se declaran al modelo hast
 
 ## 6. Antigravity
 
-Antigravity guarda la config **global**, no por proyecto (`~/.gemini/config/mcp_config.json`), así que no se versiona — cada uno la pega en su máquina:
+Antigravity guarda la config **global**, no por proyecto (`~/.gemini/config/mcp_config.json`), así que no se versiona — cada uno la pega en su máquina.
+
+Como es personal y no se versiona, van los valores literales: es la única forma de que una app GUI los vea sin exportar nada en el shell. El token se lee de un archivo para no dejarlo escrito en el JSON.
 
 ```json
 {
   "mcpServers": {
     "grafana": {
-      "command": "uvx",
+      "command": "/opt/homebrew/bin/uvx",
       "args": ["mcp-grafana", "--disable-write"],
       "env": {
-        "GRAFANA_URL": "${GRAFANA_URL}",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "${GRAFANA_SERVICE_ACCOUNT_TOKEN}"
+        "GRAFANA_URL": "https://<tu-stack>.grafana.net",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE": "~/.config/grafana-mcp/token"
       }
     }
   }
 }
 ```
 
+`GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` es del propio `mcp-grafana`: lee el token de ese archivo (permisos `600`) en lugar de la variable. Acepta `~`, así que el path es portable entre máquinas. Si preferís la variable, usá `GRAFANA_SERVICE_ACCOUNT_TOKEN` con el valor literal.
+
 ## 7. Problemas frecuentes
 
 | Síntoma | Causa |
 | --- | --- |
 | `Failed to resolve MCP server "grafana" env "GRAFANA_URL"` | La variable no está exportada en el entorno del agente (§3) |
+| Conecta desde la terminal pero no desde una app GUI | La app no hereda el shell: usá valores literales en su config (§6) |
 | `failed` con `401` | Token revocado, de ingesta en lugar de lectura, o de otro stack |
 | Conecta pero `query_loki_logs` pide `datasourceUid` | Loki tiene 3 datasources y ninguna default: pasá `grafanacloud-logs` (§1 de `metrics-catalog.md`) |
 | `uvx: command not found` | `uv` no instalado, o el agente no hereda tu `PATH` — usá la ruta absoluta (`/opt/homebrew/bin/uvx`, `~/.local/bin/uvx`) |
