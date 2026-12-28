@@ -97,6 +97,16 @@ Como es personal y no se versiona, van los valores literales: es la única forma
 
 ## 7. Problemas frecuentes
 
+Antes de perseguir un síntoma a mano, corré `./scripts/check-mcp.sh` (o `pnpm mcp:check`). Verifica binario, variables, credencial legible, handshake, catálogo de tools y una llamada real a Grafana — esta última es la única que detecta un token vencido, porque el handshake MCP arranca igual con credenciales inválidas.
+
+```
+  ✓ server: mcp-grafana v2.10.0
+  ✓ tools: 70
+  ✓ Grafana responde: 13 datasources (loki 3, prometheus 2, tempo 1, ...)
+```
+
+Sale con `0` si está todo bien, `1` si falta configuración, `2` si el server no arranca y `3` si Grafana rechaza la consulta. Con `--quiet` no imprime nada: sirve para CI.
+
 | Síntoma | Causa |
 | --- | --- |
 | `Failed to resolve MCP server "grafana" env "GRAFANA_URL"` | La variable no está exportada en el entorno del agente (§3) |

@@ -9,6 +9,7 @@
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
     "docker:ps": "docker compose ps",
-    "api:dev": "cd apps/api && go run ./cmd/server"
+    "api:dev": "cd apps/api && go run ./cmd/server",
+    "mcp:check": "bash scripts/check-mcp.sh"
   }
 }
