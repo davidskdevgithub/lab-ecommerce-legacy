@@ -95,6 +95,8 @@ Como es personal y no se versiona, van los valores literales: es la única forma
 
 `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` es del propio `mcp-grafana`: lee el token de ese archivo (permisos `600`) en lugar de la variable. Acepta `~`, así que el path es portable entre máquinas. Si preferís la variable, usá `GRAFANA_SERVICE_ACCOUNT_TOKEN` con el valor literal.
 
+> **Cómo verificarlo en Antigravity.** Las tools no aparecen con `tool_search`. En el driver de Antigravity la búsqueda disponible es `t3-code.tool_search`, que sólo indexa las tools de T3 Code: devuelve `{"tools":[]}` para `grafana` aunque el server esté conectado. Buscá el server en el contexto de la sesión, con las tools declaradas de forma lazy. Un resultado vacío **no** significa que el MCP no esté conectado.
+
 ## 7. Problemas frecuentes
 
 Antes de perseguir un síntoma a mano, corré `./scripts/check-mcp.sh` (o `pnpm mcp:check`). Verifica binario, variables, credencial legible, handshake, catálogo de tools y una llamada real a Grafana — esta última es la única que detecta un token vencido, porque el handshake MCP arranca igual con credenciales inválidas.
