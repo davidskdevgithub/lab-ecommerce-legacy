@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
@@ -15,9 +14,6 @@ import (
 
 	"github.com/lab-ecommerce-legacy/api/internal/middleware"
 	"github.com/lab-ecommerce-legacy/api/internal/pricing"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 )
 
 type CartItemView struct {
@@ -331,11 +327,84 @@ func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cartResp)
 }
 
+const (
+	promoCodeInvalid      = "promo_invalid"
+	promoCodeExpired      = "promo_expired"
+	promoCodeLookupFailed = "promo_lookup_failed"
+)
+
+type promoValidationFailure struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func evaluatePromoLookup(promo *pricing.PromoRule, err error) *promoValidationFailure {
+	if errors.Is(err, sql.ErrNoRows) {
+		return &promoValidationFailure{
+			Status:  http.StatusBadRequest,
+			Code:    promoCodeInvalid,
+			Message: "Invalid promo code. Please check the code and try again.",
+		}
+	}
+	if err != nil {
+		return &promoValidationFailure{
+			Status:  http.StatusInternalServerError,
+			Code:    promoCodeLookupFailed,
+			Message: "failed to validate promo code",
+		}
+	}
+	if promo == nil {
+		return &promoValidationFailure{
+			Status:  http.StatusBadRequest,
+			Code:    promoCodeInvalid,
+			Message: "Invalid promo code. Please check the code and try again.",
+		}
+	}
+	if !promo.Active {
+		return &promoValidationFailure{
+			Status:  http.StatusUnprocessableEntity,
+			Code:    promoCodeExpired,
+			Message: "This promo code has expired and is no longer active.",
+		}
+	}
+	return nil
+}
+
+func writeCodedError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]any{
+		"error": message,
+		"code":  code,
+	})
+}
+
 type applyPromoRequest struct {
 	Code string `json:"code"`
 }
 
+type promoLookupFunc func(ctx context.Context, code string) (*pricing.PromoRule, error)
+type promoPersistFunc func(ctx context.Context, sessionID, code, shippingMethod string, synthetic bool) (CartResponse, error)
+
 func (h *Handler) ApplyCartPromo(w http.ResponseWriter, r *http.Request) {
+	handleApplyCartPromo(w, r, h.lookupPromo, h.saveCartPromoAndLoad)
+}
+
+func (h *Handler) saveCartPromoAndLoad(ctx context.Context, sessionID, code, shippingMethod string, synthetic bool) (CartResponse, error) {
+	cartID, err := h.ensureCart(ctx, sessionID, synthetic)
+	if err != nil {
+		return CartResponse{}, fmt.Errorf("failed to load cart: %w", err)
+	}
+	if _, err := h.DB.ExecContext(ctx, `UPDATE carts SET promo_code = $1, updated_at = NOW() WHERE id = $2`, code, cartID); err != nil {
+		return CartResponse{}, fmt.Errorf("failed to save promo code: %w", err)
+	}
+	cartResp, err := h.loadOrCreateCartResponse(ctx, sessionID, shippingMethod, synthetic)
+	if err != nil {
+		return CartResponse{}, fmt.Errorf("failed to reload cart: %w", err)
+	}
+	return cartResp, nil
+}
+
+func handleApplyCartPromo(w http.ResponseWriter, r *http.Request, lookup promoLookupFunc, persist promoPersistFunc) {
 	sessionID := extractCartSession(r)
 	if sessionID == "" {
 		writeError(w, http.StatusBadRequest, "x-cart-session header is required")
@@ -349,51 +418,20 @@ func (h *Handler) ApplyCartPromo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code := strings.ToUpper(strings.TrimSpace(req.Code))
+	shippingMethod := strings.TrimSpace(r.URL.Query().Get("shipping_method"))
 	isSynthetic := middleware.IsSynthetic(r.Context())
 
-	// Deliberate legacy v0 bug: deprecated VIP campaign code crashes the promo evaluator
-	// (produces a correlated 500 trace + Loki ERROR log without impacting normal promos).
-	if code == "VIPLEGACY" {
-		legacyErr := errors.New("legacy promo campaign VIPLEGACY missing pricing rule row")
-		span := trace.SpanFromContext(r.Context())
-		span.RecordError(legacyErr)
-		span.SetStatus(codes.Error, legacyErr.Error())
-		span.SetAttributes(attribute.String("promo.code", code))
-		slog.ErrorContext(r.Context(), "legacy_promo_evaluator_error",
-			slog.String("promo_code", code),
-			slog.String("trace_id", span.SpanContext().TraceID().String()),
-			slog.String("error", legacyErr.Error()),
-		)
-		writeError(w, http.StatusInternalServerError, "legacy promo campaign evaluation failed")
-		return
-	}
-
-	cartID, err := h.ensureCart(r.Context(), sessionID, isSynthetic)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load cart")
-		return
-	}
-
 	if code != "" {
-		promo, err := h.lookupPromo(r.Context(), code)
-		if errors.Is(err, sql.ErrNoRows) || promo == nil || !promo.Active {
-			writeError(w, http.StatusBadRequest, "invalid or inactive promo code")
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to validate promo code")
+		promo, err := lookup(r.Context(), code)
+		if fail := evaluatePromoLookup(promo, err); fail != nil {
+			writeCodedError(w, fail.Status, fail.Code, fail.Message)
 			return
 		}
 	}
 
-	if _, err := h.DB.ExecContext(r.Context(), `UPDATE carts SET promo_code = $1, updated_at = NOW() WHERE id = $2`, code, cartID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save promo code")
-		return
-	}
-
-	cartResp, err := h.loadOrCreateCartResponse(r.Context(), sessionID, "", isSynthetic)
+	cartResp, err := persist(r.Context(), sessionID, code, shippingMethod, isSynthetic)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to reload cart")
+		writeError(w, http.StatusInternalServerError, "failed to update promo code on cart")
 		return
 	}
 	writeJSON(w, http.StatusOK, cartResp)
@@ -523,12 +561,8 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 	var promoRule *pricing.PromoRule
 	if promoCode != "" {
 		promoRule, err = h.lookupPromo(r.Context(), promoCode)
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusBadRequest, "invalid promo code")
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to validate promo code")
+		if fail := evaluatePromoLookup(promoRule, err); fail != nil {
+			writeCodedError(w, fail.Status, fail.Code, fail.Message)
 			return
 		}
 	}
