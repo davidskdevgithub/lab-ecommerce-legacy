@@ -4,72 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "../context/CartContext";
 import { formatMoney } from "../lib/api";
+import {
+  getBagsNeededForBundle,
+  normalizePricingBreakdown,
+} from "../lib/pricing";
 
-// DUPLICATED BUSINESS LOGIC COPY #2 (Sidecart inline calculation)
-// Intentionally duplicates discount, bundle, shipping threshold & promo rules in JS.
-function computeSidecartSummary(items, promoCode) {
-  let subtotal = 0;
-  let subDiscount = 0;
-  let coffeeBags = 0;
-  let coffeePostSub = 0;
-
-  for (let i = 0; i < (items || []).length; i++) {
-    const it = items[i];
-    const line = it.unit_price_cents * it.quantity;
-    subtotal += line;
-
-    let lineSub = 0;
-    if (it.purchase_type === "subscription") {
-      const pct = it.subscription_discount_pct || 15;
-      lineSub = Math.round((line * pct) / 100);
-      subDiscount += lineSub;
-    }
-
-    if (it.bag_count > 0) {
-      coffeeBags += it.bag_count * it.quantity;
-      coffeePostSub += line - lineSub;
-    }
-  }
-
-  let bundleDiscount = 0;
-  if (coffeeBags >= 3) {
-    bundleDiscount = Math.round(coffeePostSub * 0.1);
-  }
-
-  const afterCore = Math.max(0, subtotal - subDiscount - bundleDiscount);
-  const code = (promoCode || "").trim().toUpperCase();
-  let promoDiscount = 0;
-  let freeShipByPromo = false;
-
-  if (code === "FIRST10") {
-    promoDiscount = Math.round(afterCore * 0.1);
-  } else if (code === "ROAST15" && subtotal >= 4000) {
-    promoDiscount = Math.round(afterCore * 0.15);
-  } else if (code === "FREESHIP") {
-    freeShipByPromo = true;
-  }
-
-  const merchandise = Math.max(0, afterCore - promoDiscount);
-  const freeShipping = subtotal > 0 && (merchandise >= 5000 || freeShipByPromo);
-  const shipping = subtotal === 0 ? 0 : freeShipping ? 0 : 695;
-  const remainingForFreeShipping = freeShipping ? 0 : Math.max(0, 5000 - merchandise);
-  const bagsNeededForBundle = Math.max(0, 3 - coffeeBags);
-
-  return {
-    subtotal,
-    subDiscount,
-    bundleDiscount,
-    promoDiscount,
-    shipping,
-    total: merchandise + shipping,
-    coffeeBags,
-    freeShipping,
-    remainingForFreeShipping,
-    bagsNeededForBundle,
-  };
-}
-
-// Deliberate WCAG 2.2 AA violations:
+// Deliberate WCAG 2.2 AA violations (remediated in FE-08):
 // - No role="dialog", no aria-modal="true"
 // - No focus trap, no focus return on close
 // - No Escape key handler
@@ -83,14 +23,21 @@ export default function Sidecart() {
   if (!isOpen) return null;
 
   const items = cart.items || [];
-  const summary = computeSidecartSummary(items, cart.promo_code);
+  const pricing = normalizePricingBreakdown(cart.pricing);
+  const bagsNeededForBundle = getBagsNeededForBundle(pricing);
+  const appliedPromoCode = pricing.applied_promo_code || cart.promo_code || "";
 
   async function handleApplyPromo(e) {
     e.preventDefault();
     setPromoMsg("");
+    const trimmed = promoInput.trim();
     try {
-      await applyPromo(promoInput.trim());
-      setPromoMsg(promoInput.trim() ? "Code applied." : "Code cleared.");
+      const updated = await applyPromo(trimmed);
+      if (updated?.pricing?.promo_error) {
+        setPromoMsg(updated.pricing.promo_error);
+      } else {
+        setPromoMsg(trimmed ? "Code applied." : "Code cleared.");
+      }
     } catch (err) {
       setPromoMsg(err.message || "Invalid code");
     }
@@ -115,16 +62,16 @@ export default function Sidecart() {
         </div>
 
         <div className="sidecart-progress">
-          {summary.freeShipping ? (
+          {pricing.free_shipping_unlocked ? (
             <div>Free standard shipping unlocked.</div>
           ) : (
             <div>
-              Add <strong>{formatMoney(summary.remainingForFreeShipping)}</strong> more for free standard shipping ($50 threshold).
+              Add <strong>{formatMoney(pricing.free_shipping_remaining_cents)}</strong> more for free standard shipping ($50 threshold).
             </div>
           )}
-          {summary.bagsNeededForBundle > 0 ? (
+          {bagsNeededForBundle > 0 ? (
             <div style={{ marginTop: "4px", color: "#9c9186" }}>
-              Add {summary.bagsNeededForBundle} more coffee bag(s) to unlock automatic 10% bundle savings.
+              Add {bagsNeededForBundle} more coffee bag(s) to unlock automatic 10% bundle savings.
             </div>
           ) : (
             <div style={{ marginTop: "4px", color: "#5c4a38" }}>
@@ -249,39 +196,41 @@ export default function Sidecart() {
                 Apply
               </button>
             </form>
-            {promoMsg ? (
-              <div style={{ fontSize: "12px", color: "#7a6f67", marginBottom: "10px" }}>{promoMsg}</div>
+            {promoMsg || pricing.promo_error ? (
+              <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginBottom: "10px" }}>
+                {promoMsg || pricing.promo_error}
+              </div>
             ) : null}
 
             <div className="summary-row">
               <span>Subtotal</span>
-              <span>{formatMoney(summary.subtotal)}</span>
+              <span>{formatMoney(pricing.subtotal_cents)}</span>
             </div>
-            {summary.subDiscount > 0 ? (
+            {pricing.subscription_discount_cents > 0 ? (
               <div className="summary-row" style={{ color: "#5e4a38" }}>
                 <span>Subscription Savings (15%)</span>
-                <span>-{formatMoney(summary.subDiscount)}</span>
+                <span>-{formatMoney(pricing.subscription_discount_cents)}</span>
               </div>
             ) : null}
-            {summary.bundleDiscount > 0 ? (
+            {pricing.bundle_discount_cents > 0 ? (
               <div className="summary-row" style={{ color: "#5e4a38" }}>
                 <span>3+ Bag Bundle (10%)</span>
-                <span>-{formatMoney(summary.bundleDiscount)}</span>
+                <span>-{formatMoney(pricing.bundle_discount_cents)}</span>
               </div>
             ) : null}
-            {summary.promoDiscount > 0 ? (
+            {pricing.promo_discount_cents > 0 ? (
               <div className="summary-row" style={{ color: "#5e4a38" }}>
-                <span>Promo ({cart.promo_code})</span>
-                <span>-{formatMoney(summary.promoDiscount)}</span>
+                <span>Promo ({appliedPromoCode})</span>
+                <span>-{formatMoney(pricing.promo_discount_cents)}</span>
               </div>
             ) : null}
             <div className="summary-row">
               <span>Estimated Shipping</span>
-              <span>{summary.shipping === 0 ? "Free" : formatMoney(summary.shipping)}</span>
+              <span>{pricing.shipping_cents === 0 ? "Free" : formatMoney(pricing.shipping_cents)}</span>
             </div>
             <div className="summary-row total">
               <span>Total</span>
-              <span>{formatMoney(summary.total)}</span>
+              <span>{formatMoney(pricing.total_cents)}</span>
             </div>
 
             <div
