@@ -51,11 +51,32 @@ export function trackUnexpectedHttp5xx(page: Page): Http5xxEntry[] {
   return failures;
 }
 
+export const ALLOW_REMOTE_SYNTHETIC_CLEANUP =
+  process.env.ALLOW_REMOTE_SYNTHETIC_CLEANUP === "1";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(rawUrl).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export async function cleanupSyntheticData(): Promise<{
   ok: boolean;
   status: number;
   body: string;
 }> {
+  if (!isLoopbackUrl(API_URL) && !ALLOW_REMOTE_SYNTHETIC_CLEANUP) {
+    return {
+      ok: true,
+      status: 0,
+      body: `skipped (non-loopback API_URL=${API_URL}; set ALLOW_REMOTE_SYNTHETIC_CLEANUP=1 to override)`,
+    };
+  }
+
   const res = await fetch(`${API_URL}/api/synthetic/cleanup`, {
     method: "DELETE",
     headers: {

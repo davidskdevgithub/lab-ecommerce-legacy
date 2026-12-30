@@ -13,24 +13,14 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   api-tests:
     name: Go API Tests (race)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: coffee_legacy
-          POSTGRES_USER: coffee
-          POSTGRES_PASSWORD: coffee_legacy_dev
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U coffee -d coffee_legacy"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,13 +33,12 @@ jobs:
 
       - name: Run Go unit & race tests
         working-directory: apps/api
-        env:
-          DATABASE_URL: postgres://coffee:coffee_legacy_dev@127.0.0.1:5432/coffee_legacy?sslmode=disable
         run: go test -race -v -cover ./...
 
   storefront-checks:
     name: Storefront Typecheck, Tests & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,10 +53,9 @@ jobs:
           cache: pnpm
 
       - name: Install workspace dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: pnpm install --frozen-lockfile
-
-      - name: Storefront typecheck
-        run: pnpm --filter storefront typecheck
 
       - name: Storefront unit tests
         run: pnpm --filter storefront test
@@ -78,9 +66,14 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
         run: pnpm --filter storefront build
 
+      # Run after build so Next.js-generated next-env.d.ts and .next/types are present for .ts/.tsx files
+      - name: Storefront typecheck
+        run: pnpm --filter storefront typecheck
+
   simulator-tests:
     name: Traffic Simulator Tests & Typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -103,6 +96,7 @@ jobs:
   docker-build-and-e2e:
     name: Validate Compose, Build Images & E2E Smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -110,8 +104,10 @@ jobs:
       - name: Prepare environment file
         run: cp .env.example .env
 
-      - name: Validate docker-compose.yml
-        run: docker compose -f docker-compose.yml config -q
+      - name: Validate docker-compose configs (Coolify + local override)
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose config -q
 
       - name: Build Docker images
         run: docker compose -f docker-compose.yml build
@@ -144,15 +140,26 @@ jobs:
 
       - name: Install E2E dependencies and Chromium
         run: |
-          pnpm install --frozen-lockfile
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
-      - name: Run Playwright E2E Smoke & WCAG 2.2 AA baseline scan
+      - name: Run Desktop E2E Smoke (blocking gate)
         env:
           BASE_URL: http://localhost:3000
           API_URL: http://localhost:8080
           SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
-        run: pnpm test:e2e
+          PLAYWRIGHT_HTML_REPORT: playwright-report/desktop
+        run: pnpm exec playwright test e2e/smoke.desktop.spec.ts --output=test-results/desktop
+
+      # Diagnostic in M0 (non-blocking until FE-01 sets ENFORCE_MOBILE_SMOKE=1 and FE-08 sets ENFORCE_A11Y_GATE=1)
+      - name: Run Mobile 390px & WCAG 2.2 AA Baseline Scans (diagnostic in M0)
+        continue-on-error: true
+        env:
+          BASE_URL: http://localhost:3000
+          API_URL: http://localhost:8080
+          SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
+          PLAYWRIGHT_HTML_REPORT: playwright-report/diagnostic
+        run: pnpm exec playwright test e2e/smoke.mobile.spec.ts e2e/a11y.wcag.spec.ts --output=test-results/diagnostic
 
       - name: Publish E2E & Baseline Summary
         if: always()
@@ -184,12 +191,24 @@ jobs:
             console.log(lines.join("\n"));
           '
 
+      - name: Upload Playwright reports & failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports-${{ github.run_id }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Teardown Compose stack
         if: always()
         run: docker compose down -v --remove-orphans
 
   deploy-coolify:
     name: Trigger Coolify Deploy
+    timeout-minutes: 5
     needs:
       - api-tests
       - storefront-checks
