@@ -108,6 +108,8 @@ test.describe("Desktop E2E Smoke — happy-path & M1 P0 regressions (blocking ga
 
     // 2. VIPLEGACY promo returns 422 promo_expired (never 500) with clear UI feedback
     await page.goto("/products/ethiopia-yirgacheffe-kochere", { waitUntil: "load" });
+    // Wait for PDP waterfall step 2 (variants) before clicking Add to Bag
+    await expect(page.getByTestId("pdp-weight-option-500")).toBeVisible();
     await expect(page.getByTestId("pdp-add-to-cart")).toBeVisible();
     await page.getByTestId("pdp-add-to-cart").click();
     await expect(page.getByTestId("sidecart-drawer")).toBeVisible();
