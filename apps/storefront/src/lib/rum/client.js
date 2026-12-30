@@ -1,12 +1,12 @@
 // Browser RUM orchestrator: page-view trace context, funnel events, and clientApiFetch spans.
-import { normalizeApiEndpoint, normalizeRouteTemplate } from "./contract";
+import { normalizeApiEndpoint, normalizeRouteTemplate } from "./contract.js";
 import {
   createLongFrameTracker,
   measureHydration,
   observeGlobalErrors,
   observeWebVitals,
-} from "./browserObservers";
-import { createRumTransport } from "./transport";
+} from "./browserObservers.js";
+import { createRumTransport } from "./transport.js";
 
 let initialized = false;
 let currentPage = null;
@@ -22,8 +22,15 @@ function randomHex(byteLength) {
   return Array.from({ length: byteLength * 2 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 }
 
-function getDeviceClass() {
-  return typeof window !== "undefined" && window.innerWidth < 768 ? "mobile" : "desktop";
+export function getDeviceClass(win = typeof window !== "undefined" ? window : undefined) {
+  if (!win) return "desktop";
+  const innerWidth =
+    typeof win.innerWidth === "number" && win.innerWidth > 0 ? win.innerWidth : Infinity;
+  const visualWidth =
+    typeof win.visualViewport?.width === "number" && win.visualViewport.width > 0
+      ? win.visualViewport.width
+      : Infinity;
+  return Math.min(innerWidth, visualWidth) < 768 ? "mobile" : "desktop";
 }
 
 function createPageContext(pathname) {
@@ -126,6 +133,15 @@ export function trackFrontendError(kind, message) {
   transport.flush(false);
 }
 
+function releaseInflightEndpoint(spanCtx) {
+  const remaining = (inflightByEndpoint.get(spanCtx.endpoint) || 1) - 1;
+  if (remaining <= 0) {
+    inflightByEndpoint.delete(spanCtx.endpoint);
+  } else {
+    inflightByEndpoint.set(spanCtx.endpoint, remaining);
+  }
+}
+
 export function beginClientFetchSpan(path, method = "GET") {
   const page = ensurePageContext();
   const endpoint = normalizeApiEndpoint(path);
@@ -143,17 +159,20 @@ export function beginClientFetchSpan(path, method = "GET") {
     traceparent: `00-${page.traceId}-${spanId}-01`,
     startMs: Date.now(),
     overlapping: activeCount > 1,
+    finished: false,
   };
 }
 
+export function cancelClientFetchSpan(spanCtx) {
+  if (!spanCtx || spanCtx.finished) return;
+  spanCtx.finished = true;
+  releaseInflightEndpoint(spanCtx);
+}
+
 export function endClientFetchSpan(spanCtx, status, bytes = 0, errorMessage = "") {
-  if (!spanCtx) return;
-  const remaining = (inflightByEndpoint.get(spanCtx.endpoint) || 1) - 1;
-  if (remaining <= 0) {
-    inflightByEndpoint.delete(spanCtx.endpoint);
-  } else {
-    inflightByEndpoint.set(spanCtx.endpoint, remaining);
-  }
+  if (!spanCtx || spanCtx.finished) return;
+  spanCtx.finished = true;
+  releaseInflightEndpoint(spanCtx);
 
   emit({
     type: "client_span",
