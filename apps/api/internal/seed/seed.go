@@ -275,20 +275,27 @@ func seedPromoCodes(ctx context.Context, db *sql.DB) error {
 	codes := []struct {
 		Code, Description, DiscountType string
 		Value, MinSubtotal              int
+		Active                          bool
 	}{
-		{"FIRST10", "10% off any order", "percent", 10, 0},
-		{"ROAST15", "15% off orders of $40 or more", "percent", 15, 4000},
-		{"FREESHIP", "Free standard shipping on any order", "free_shipping", 0, 0},
+		{"FIRST10", "10% off any order", "percent", 10, 0, true},
+		{"ROAST15", "15% off orders of $40 or more", "percent", 15, 4000, true},
+		{"FREESHIP", "Free standard shipping on any order", "free_shipping", 0, 0, true},
+		{"VIPLEGACY", "Retired legacy VIP campaign (expired)", "percent", 20, 0, false},
 	}
 	for _, c := range codes {
 		if _, err := db.ExecContext(ctx, `
 			INSERT INTO promo_codes (code, description, discount_type, discount_value, min_subtotal_cents, active)
-			VALUES ($1, $2, $3, $4, $5, TRUE)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (code) DO NOTHING`,
-			c.Code, c.Description, c.DiscountType, c.Value, c.MinSubtotal,
+			c.Code, c.Description, c.DiscountType, c.Value, c.MinSubtotal, c.Active,
 		); err != nil {
 			return fmt.Errorf("seed promo code %q: %w", c.Code, err)
 		}
+	}
+	if _, err := db.ExecContext(ctx, `
+		UPDATE promo_codes SET active = FALSE WHERE code = 'VIPLEGACY' AND active = TRUE`,
+	); err != nil {
+		return fmt.Errorf("deactivate legacy promo code VIPLEGACY: %w", err)
 	}
 	return nil
 }
