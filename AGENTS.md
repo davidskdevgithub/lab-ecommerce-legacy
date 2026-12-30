@@ -18,15 +18,15 @@ Guía operativa y guardrails de ingeniería para agentes de IA y desarrolladores
 ### Comandos de verificación local
 - **Go API:** `cd apps/api && go test -race ./...` *(si corrés `-cover` en macOS con `GOTOOLCHAIN=auto`, anteponer `PATH="$(go env GOROOT)/bin:$PATH"`)*
 - **Storefront tests / typecheck / build:**
-  - `pnpm --filter storefront test` *(en M0 solo cubre `src/lib/rum/*.test.mjs`; ampliar el glob en M1 al sumar unit tests `.ts` de pricing/contraste)*
+  - `pnpm --filter storefront test` *(corre `node --test 'src/**/*.test.mjs' 'src/**/*.test.ts'` con type-stripping nativo de Node 22: evitar `enum`/`namespace`/parameter properties y usar extensiones explícitas `.ts`/`.js` en imports relativos cargados por `node --test`)*
   - `pnpm --filter storefront typecheck`
   - `pnpm --filter storefront build`
 - **Traffic Simulator:** `cd apps/traffic-simulator && bun test && ./node_modules/.bin/tsc --noEmit` *(si `bun` no está en el PATH local, correr dentro de la imagen Docker del simulador montando `src/` y `tsconfig.json`)*
 - **E2E Smoke + WCAG 2.2 AA (stack local):**
   - Validar/buildear para Coolify: `docker compose -f docker-compose.yml config -q && docker compose -f docker-compose.yml build`
   - Levantar con puertos locales (`docker-compose.override.yml`) y correr E2E: `docker compose up -d --no-build postgres api storefront && BASE_URL=http://localhost:3000 API_URL=http://localhost:8080 pnpm test:e2e && docker compose down -v --remove-orphans`
-  - *Nota CORS:* usar `http://localhost:3000` (no `127.0.0.1:3000`) para coincidir con `CORS_ALLOWED_ORIGIN` en `.env.example`.
-  - Flags de promoción de gates: `ENFORCE_MOBILE_SMOKE=1` (desde `FE-01`), `ENFORCE_A11Y_GATE=1` (desde `FE-08`).
+  - *Nota CORS y puertos:* usar `http://localhost:3000` (no `127.0.0.1:3000`) para coincidir con `CORS_ALLOWED_ORIGIN` en `.env.example`. Si el puerto host `5432` está ocupado por otro Postgres local, mapear solo `3000`/`8080`/`3001` (el resto habla con `postgres:5432` por la red interna de Compose).
+  - Flags de promoción de gates: `ENFORCE_MOBILE_SMOKE=1` (**activo en CI desde `FE-01` / M1**), `ENFORCE_A11Y_GATE=1` (desde `FE-08`).
 - **MCP Observabilidad:** `pnpm mcp:check` (puente hacia Grafana Cloud definido en `.mcp.json`)
 
 ---
