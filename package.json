@@ -10,6 +10,14 @@
     "docker:logs": "docker compose logs -f",
     "docker:ps": "docker compose ps",
     "api:dev": "cd apps/api && go run ./cmd/server",
-    "mcp:check": "bash scripts/check-mcp.sh"
+    "mcp:check": "bash scripts/check-mcp.sh",
+    "test:e2e": "playwright test",
+    "test:e2e:desktop": "playwright test e2e/smoke.desktop.spec.ts",
+    "test:e2e:mobile": "playwright test e2e/smoke.mobile.spec.ts",
+    "test:e2e:a11y": "playwright test e2e/a11y.wcag.spec.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.52.0"
   }
 }

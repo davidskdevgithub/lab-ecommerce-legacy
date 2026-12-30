@@ -40,7 +40,7 @@ export default function Header() {
     <header className="site-header">
       <div className="header-inner">
         {/* Deliberate WCAG violation: clickable div instead of anchor */}
-        <div className="brand-wordmark" onClick={() => router.push("/")}>
+        <div className="brand-wordmark" data-testid="header-brand" onClick={() => router.push("/")}>
           ROASTERY
           <span className="brand-sub">SPECIALTY COFFEE</span>
         </div>
@@ -73,6 +73,7 @@ export default function Header() {
               <input
                 type="text"
                 className="header-search-input"
+                data-testid="header-search-input"
                 placeholder="Search coffee..."
                 value={query}
                 onChange={handleSearchChange}
@@ -125,9 +126,9 @@ export default function Header() {
           </div>
 
           {/* Deliberate WCAG violation: icon-only button without aria-label */}
-          <button type="button" className="icon-btn" onClick={openCart}>
+          <button type="button" className="icon-btn" data-testid="header-cart-button" onClick={openCart}>
             <span>🛒</span>
-            <span className="cart-badge">{cart.item_count || 0}</span>
+            <span className="cart-badge" data-testid="header-cart-badge">{cart.item_count || 0}</span>
           </button>
         </div>
       </div>

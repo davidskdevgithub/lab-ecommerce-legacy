@@ -83,6 +83,7 @@ export default function CatalogBrowser({
             <div className="filter-group-title">Category</div>
             <div
               className={"filter-chip " + (filters.category === "all" ? "active" : "")}
+              data-testid="plp-filter-category-all"
               onClick={() => {
                 if (initialCategory !== "all") {
                   router.push("/shop");
@@ -97,6 +98,7 @@ export default function CatalogBrowser({
               <div
                 key={cat.id}
                 className={"filter-chip " + (filters.category === cat.slug ? "active" : "")}
+                data-testid={"plp-filter-category-" + cat.slug}
                 onClick={() => applyChange({ ...filters, category: cat.slug }, sortBy)}
               >
                 {cat.name} ({cat.product_count})
@@ -110,6 +112,7 @@ export default function CatalogBrowser({
               <div
                 key={opt.value}
                 className={"filter-chip " + (filters.roast === opt.value ? "active" : "")}
+                data-testid={"plp-filter-roast-" + opt.value}
                 onClick={() => applyChange({ ...filters, roast: opt.value }, sortBy)}
               >
                 {opt.label}
@@ -123,6 +126,7 @@ export default function CatalogBrowser({
               <div
                 key={orig}
                 className={"filter-chip " + (filters.origin === orig ? "active" : "")}
+                data-testid={"plp-filter-origin-" + orig.toLowerCase().replace(/\s+/g, "-")}
                 onClick={() => applyChange({ ...filters, origin: orig }, sortBy)}
               >
                 {orig === "all" ? "All Origins" : orig}
@@ -136,6 +140,7 @@ export default function CatalogBrowser({
               <div
                 key={g.value}
                 className={"filter-chip " + (filters.grind === g.value ? "active" : "")}
+                data-testid={"plp-filter-grind-" + g.value}
                 onClick={() => applyChange({ ...filters, grind: g.value }, sortBy)}
               >
                 {g.label}
@@ -153,6 +158,7 @@ export default function CatalogBrowser({
             <div>
               {/* Deliberate WCAG violation: select without label */}
               <select
+                data-testid="plp-sort-select"
                 value={sortBy}
                 onChange={(e) => applyChange(filters, e.target.value)}
                 style={{
