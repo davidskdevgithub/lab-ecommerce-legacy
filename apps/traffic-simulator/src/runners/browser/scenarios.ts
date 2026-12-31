@@ -114,7 +114,7 @@ async function runEdgeCasesScenario(ctx: ScenarioContext): Promise<string | unde
     await page.getByTestId("sidecart-drawer").waitFor({ state: "visible", timeout: 12000 });
   });
 
-  // Invalid promo code (expected 400) + deprecated legacy promo (expected 500 correlated trace) + item removal
+  // Invalid promo code (400 promo_invalid) + retired legacy promo VIPLEGACY (422 promo_expired in v1 / 500 in v0) + item removal
   await captureStep("sidecart", false, async () => {
     await resetInPageMetrics(page);
     await page.getByTestId("sidecart-promo-input").fill("INVALID99", { force: true });
@@ -133,7 +133,7 @@ async function runEdgeCasesScenario(ctx: ScenarioContext): Promise<string | unde
   });
 
   // Search: 1) realistic flavor-note query hitting zero results (ILIKE limitation -> search_zero_results)
-  //         2) unescaped regex metacharacter query ("roast [light") triggering v0 white-screen JS crash
+  //         2) regex metacharacter query ("roast [light") — handled safely in v1 (white-screen JS crash in v0)
   await captureStep("search", true, async () => {
     await page.goto(storefrontUrl + "/search", { waitUntil: "load" });
     const input = page.getByTestId("search-input");

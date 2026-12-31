@@ -43,10 +43,11 @@ Correr **todos** los checks aplicables a los servicios tocados (y la suite compl
 cd apps/api && go test -count=1 -race ./...
 
 # 2. Storefront (unit tests + TypeScript + Next build)
-# Nota M1+: verificar que package.json "test" incluya los nuevos *.test.ts (en M0 solo corre src/lib/rum/*.test.mjs)
-pnpm --filter storefront typecheck
+# Nota Node 22 native type-stripping: mantener globs entrecomillados ('src/**/*.test.mjs' 'src/**/*.test.ts'),
+# evitar sintaxis TS que requiera emit (enum/namespace/parameter properties) y usar extensiones .ts/.js en imports relativos testeados.
 pnpm --filter storefront test
 pnpm --filter storefront build
+pnpm --filter storefront typecheck
 
 # 3. Traffic Simulator (validation + SQLite store + typecheck)
 # Si `bun` no está en el PATH local, ejecutar dentro de la imagen Docker del simulador montando `src/` y `tsconfig.json`.
@@ -63,9 +64,9 @@ docker compose down -v --remove-orphans
 
 Reglas de promoción de gates E2E:
 - `e2e/smoke.desktop.spec.ts`: **bloqueante desde M0**.
-- `e2e/smoke.mobile.spec.ts` (`390px`): promover a bloqueante con `ENFORCE_MOBILE_SMOKE=1` en el PR de **`FE-01`**.
-- `e2e/a11y.wcag.spec.ts` (`axe-core` WCAG 2.2 AA): promover a bloqueante con `ENFORCE_A11Y_GATE=1` en el PR de **`FE-08`** (complementado con test matemático de contraste y pruebas explícitas de teclado/roles ARIA, ya que `axe-core` no detecta `<div>` clickeables ni falta de focus trap).
-- Si se modifican `data-testid` o `scenarios.ts`, validar además una corrida real del `traffic-simulator` (`POST /api/runs`) y verificar que la imagen Docker de `storefront` siga libre de Playwright/`axe-core`.
+- `e2e/smoke.mobile.spec.ts` (`390px`): **bloqueante en CI desde M1 (`FE-01`)** con `ENFORCE_MOBILE_SMOKE=1` (reportes en `test-results/blocking` y `playwright-report/blocking`, separados de `diagnostic`).
+- `e2e/a11y.wcag.spec.ts` (`axe-core` WCAG 2.2 AA): promover a bloqueante con `ENFORCE_A11Y_GATE=1` en el PR de **`FE-08`** (complementado con test matemático de contraste y pruebas explícitas de teclado/roles ARIA, ya que `axe-core` no detecta `<div>` clickeables ni falta de focus trap). *Nota WCAG 2.5.3:* en botones con ícono + contador visible, usar `<span className={styles.srOnly}>` alrededor del contador en lugar de un `aria-label` con paréntesis/puntuación que dispara `label-content-name-mismatch`.
+- Si se modifican `data-testid` o `scenarios.ts`, validar además una corrida real del `traffic-simulator` (`POST /api/runs`) y verificar que la imagen Docker de `storefront` siga libre de paquetes Playwright/`axe-core` buscando directorios de paquete (`-name '@playwright' -o -name 'playwright' -o -name '@axe-core'`), no substring `*playwright*` (pnpm incluye optional peer deps en el nombre de carpeta del virtual store de `next`).
 
 ### Etapa 4 — Validación de Rollback y Limpieza de Diff
 1. Revisar `git status -s` y `git diff --stat`: asegurar que solo se modificaron archivos del alcance del milestone.
