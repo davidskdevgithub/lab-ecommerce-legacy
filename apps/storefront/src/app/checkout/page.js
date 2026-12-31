@@ -1,73 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "../../context/CartContext";
 import { clientApiFetch, formatMoney } from "../../lib/api";
+import {
+  EXPRESS_SHIPPING_CENTS,
+  normalizePricingBreakdown,
+  STANDARD_SHIPPING_CENTS,
+} from "../../lib/pricing";
 import { trackFunnelEvent } from "../../lib/rum/client";
-
-// DUPLICATED BUSINESS LOGIC COPY #3 (Checkout inline calculation)
-// Intentionally duplicated with a subtle legacy drift: checks free shipping on
-// raw subtotal before promo discount, whereas Go API checks post-discount total.
-function computeCheckoutTotals(items, shippingMethod, promoCode) {
-  let subtotal = 0;
-  let subDiscount = 0;
-  let bags = 0;
-  let coffeeBase = 0;
-
-  for (const item of items || []) {
-    const line = item.unit_price_cents * item.quantity;
-    subtotal += line;
-    let s = 0;
-    if (item.purchase_type === "subscription") {
-      s = Math.round(line * ((item.subscription_discount_pct || 15) / 100));
-      subDiscount += s;
-    }
-    if (item.bag_count > 0) {
-      bags += item.bag_count * item.quantity;
-      coffeeBase += line - s;
-    }
-  }
-
-  const bundleDiscount = bags >= 3 ? Math.round(coffeeBase * 0.1) : 0;
-  const afterCore = Math.max(0, subtotal - subDiscount - bundleDiscount);
-  const code = (promoCode || "").trim().toUpperCase();
-
-  let promoDiscount = 0;
-  let promoFreeShip = false;
-  if (code === "FIRST10") {
-    promoDiscount = Math.round(afterCore * 0.1);
-  } else if (code === "ROAST15" && subtotal >= 4000) {
-    promoDiscount = Math.round(afterCore * 0.15);
-  } else if (code === "FREESHIP") {
-    promoFreeShip = true;
-  }
-
-  // Subtle legacy drift vs backend: checks subtotal >= 5000 before promo discount
-  const freeStandard = subtotal >= 5000 || promoFreeShip;
-  const shipping =
-    subtotal === 0
-      ? 0
-      : shippingMethod === "express"
-      ? 1495
-      : freeStandard
-      ? 0
-      : 695;
-
-  return {
-    subtotal,
-    subDiscount,
-    bundleDiscount,
-    promoDiscount,
-    shipping,
-    total: Math.max(0, afterCore - promoDiscount) + shipping,
-    bags,
-  };
-}
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, refreshCart } = useCart();
+  const {
+    cart,
+    cartShippingMethod,
+    refreshCart,
+    applyPromo,
+    loading: cartLoading,
+  } = useCart();
 
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -78,18 +30,78 @@ export default function CheckoutPage() {
   const [postalCode, setPostalCode] = useState("");
   const [shippingMethod, setShippingMethod] = useState("standard");
   const [promoCode, setPromoCode] = useState(cart.promo_code || "");
+  const [promoTouched, setPromoTouched] = useState(false);
+  const [promoFeedback, setPromoFeedback] = useState("");
   const [cardNumber, setCardNumber] = useState("4242 4242 4242 4242");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [order, setOrder] = useState(null);
+  const promoSyncInFlightRef = useRef(false);
+
+  // Sync server-authoritative pricing only when shippingMethod differs from the
+  // last synced cart shipping method (avoids redundant overlapping mount fetch)
+  useEffect(() => {
+    if (shippingMethod === cartShippingMethod) return;
+    refreshCart(shippingMethod);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shippingMethod, cartShippingMethod]);
+
+  // Hydrate promo input from server cart without overwriting user edits
+  useEffect(() => {
+    if (!promoTouched) {
+      setPromoCode(cart.promo_code || "");
+    }
+  }, [cart.promo_code, promoTouched]);
 
   const items = cart.items || [];
-  const activePromo = promoCode || cart.promo_code || "";
-  const totals = computeCheckoutTotals(items, shippingMethod, activePromo);
+  const pricing = normalizePricingBreakdown(cart.pricing);
+  const appliedPromoCode = pricing.applied_promo_code || cart.promo_code || "";
+
+  async function syncPromoWithServer(rawCode) {
+    if (promoSyncInFlightRef.current) return false;
+    const normalized = (rawCode || "").trim().toUpperCase();
+    const serverPromo = (cart.promo_code || "").trim().toUpperCase();
+    if (normalized === serverPromo) {
+      setPromoTouched(false);
+      setPromoFeedback("");
+      return true;
+    }
+    promoSyncInFlightRef.current = true;
+    setPromoFeedback("");
+    try {
+      const updated = await applyPromo(normalized, shippingMethod);
+      setPromoTouched(false);
+      setPromoCode(updated?.promo_code || "");
+      if (updated?.pricing?.promo_error) {
+        setPromoFeedback(updated.pricing.promo_error);
+      } else {
+        setPromoFeedback(normalized ? "Promo code applied." : "Promo code cleared.");
+      }
+      return true;
+    } catch (err) {
+      // Revert input to server's valid promo so an invalid attempt never blocks submit
+      setPromoTouched(false);
+      setPromoCode(cart.promo_code || "");
+      setPromoFeedback(err.message || "Invalid promo code.");
+      return false;
+    } finally {
+      promoSyncInFlightRef.current = false;
+    }
+  }
 
   async function handleCheckout(e) {
     e.preventDefault();
     setErrorMsg("");
+
+    let promoForOrder = cart.promo_code || "";
+    if (promoTouched) {
+      const synced = await syncPromoWithServer(promoCode);
+      if (!synced) {
+        return;
+      }
+      promoForOrder = promoCode.trim().toUpperCase();
+    }
+
     setSubmitting(true);
     trackFunnelEvent("checkout_started");
     try {
@@ -107,12 +119,12 @@ export default function CheckoutPage() {
             country: "US",
           },
           shipping_method: shippingMethod,
-          promo_code: activePromo,
+          promo_code: promoForOrder,
         }),
       });
       setOrder(data.order);
       trackFunnelEvent("checkout_completed");
-      await refreshCart();
+      await refreshCart("standard");
     } catch (err) {
       trackFunnelEvent("checkout_failed");
       setErrorMsg(err.message || "Checkout failed. Please check your details.");
@@ -283,15 +295,34 @@ export default function CheckoutPage() {
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
               />
-              <input
-                type="text"
-                className="legacy-input"
-                data-testid="checkout-promo-code"
-                placeholder="Promo code (optional)"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-              />
+              <div style={{ display: "flex", gap: "8px" }}>
+                <input
+                  type="text"
+                  className="legacy-input"
+                  data-testid="checkout-promo-code"
+                  placeholder="Promo code (optional)"
+                  value={promoCode}
+                  onChange={(e) => {
+                    setPromoTouched(true);
+                    setPromoCode(e.target.value);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-outline"
+                  data-testid="checkout-promo-apply"
+                  disabled={cartLoading}
+                  onClick={() => syncPromoWithServer(promoCode)}
+                >
+                  Apply
+                </button>
+              </div>
             </div>
+            {promoFeedback || pricing.promo_error ? (
+              <div style={{ color: "var(--color-text-muted)", fontSize: "12px", marginTop: "8px" }}>
+                {promoFeedback || pricing.promo_error}
+              </div>
+            ) : null}
 
             <div style={{ marginTop: "24px" }}>
               <div className="variant-label">Shipping Method</div>
@@ -301,14 +332,17 @@ export default function CheckoutPage() {
                   data-testid="checkout-shipping-standard"
                   onClick={() => setShippingMethod("standard")}
                 >
-                  Standard (3–5 days) — {totals.subtotal >= 5000 ? "Free" : "$6.95"}
+                  Standard (3–5 days) —{" "}
+                  {pricing.free_shipping_unlocked
+                    ? "Free"
+                    : formatMoney(STANDARD_SHIPPING_CENTS)}
                 </div>
                 <div
                   className={"variant-pill " + (shippingMethod === "express" ? "selected" : "")}
                   data-testid="checkout-shipping-express"
                   onClick={() => setShippingMethod("express")}
                 >
-                  Express (1–2 days) — $14.95
+                  Express (1–2 days) — {formatMoney(EXPRESS_SHIPPING_CENTS)}
                 </div>
               </div>
             </div>
@@ -335,7 +369,7 @@ export default function CheckoutPage() {
               disabled={submitting}
               style={{ width: "100%", marginTop: "22px" }}
             >
-              {submitting ? "Placing Order..." : "Place Order — " + formatMoney(totals.total)}
+              {submitting ? "Placing Order..." : "Place Order — " + formatMoney(pricing.total_cents)}
             </button>
           </form>
 
@@ -380,33 +414,33 @@ export default function CheckoutPage() {
 
             <div className="summary-row">
               <span>Subtotal</span>
-              <span>{formatMoney(totals.subtotal)}</span>
+              <span>{formatMoney(pricing.subtotal_cents)}</span>
             </div>
-            {totals.subDiscount > 0 ? (
+            {pricing.subscription_discount_cents > 0 ? (
               <div className="summary-row">
                 <span>Subscription Discount (15%)</span>
-                <span>-{formatMoney(totals.subDiscount)}</span>
+                <span>-{formatMoney(pricing.subscription_discount_cents)}</span>
               </div>
             ) : null}
-            {totals.bundleDiscount > 0 ? (
+            {pricing.bundle_discount_cents > 0 ? (
               <div className="summary-row">
                 <span>3+ Bag Bundle (10%)</span>
-                <span>-{formatMoney(totals.bundleDiscount)}</span>
+                <span>-{formatMoney(pricing.bundle_discount_cents)}</span>
               </div>
             ) : null}
-            {totals.promoDiscount > 0 ? (
+            {pricing.promo_discount_cents > 0 ? (
               <div className="summary-row">
-                <span>Promo ({activePromo.toUpperCase()})</span>
-                <span>-{formatMoney(totals.promoDiscount)}</span>
+                <span>Promo ({appliedPromoCode})</span>
+                <span>-{formatMoney(pricing.promo_discount_cents)}</span>
               </div>
             ) : null}
             <div className="summary-row">
               <span>Shipping</span>
-              <span>{totals.shipping === 0 ? "Free" : formatMoney(totals.shipping)}</span>
+              <span>{pricing.shipping_cents === 0 ? "Free" : formatMoney(pricing.shipping_cents)}</span>
             </div>
-            <div className="summary-row total">
+            <div className="summary-row total" data-testid="checkout-summary-total">
               <span>Estimated Total</span>
-              <span>{formatMoney(totals.total)}</span>
+              <span>{formatMoney(pricing.total_cents)}</span>
             </div>
           </div>
         </div>
