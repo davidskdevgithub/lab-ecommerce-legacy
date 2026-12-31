@@ -73,4 +73,35 @@ test.describe("Desktop E2E Smoke — happy-path (blocking gate)", () => {
     expect(http5xx, `Unexpected HTTP 5xx responses: ${JSON.stringify(http5xx)}`).toEqual([]);
     expect(pageErrors, `Unexpected uncaught JS errors: ${JSON.stringify(pageErrors)}`).toEqual([]);
   });
+
+  test("returns typed 422 promo_expired (never 500) for VIPLEGACY promo code (BE-01)", async ({
+    context,
+    page,
+  }) => {
+    await attachSyntheticRouting(context);
+    const http5xx = trackUnexpectedHttp5xx(page);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await page.goto("/products/ethiopia-yirgacheffe-kochere", { waitUntil: "load" });
+    // Wait for PDP waterfall step 2 (variants) before clicking Add to Bag
+    await expect(page.getByTestId("pdp-weight-option-500")).toBeVisible();
+    await expect(page.getByTestId("pdp-add-to-cart")).toBeVisible();
+    await page.getByTestId("pdp-add-to-cart").click();
+    await expect(page.getByTestId("sidecart-drawer")).toBeVisible();
+
+    const promoRespPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/cart/promo") && res.request().method() === "POST"
+    );
+    await page.getByTestId("sidecart-promo-input").fill("VIPLEGACY");
+    await page.getByTestId("sidecart-promo-apply").click();
+    const promoResp = await promoRespPromise;
+    expect(promoResp.status()).toBe(422);
+    const promoBody = (await promoResp.json()) as { code?: string; error?: string };
+    expect(promoBody.code).toBe("promo_expired");
+    await expect(page.getByTestId("sidecart-drawer")).toContainText(/expired/i);
+
+    expect(http5xx, `Unexpected HTTP 5xx responses: ${JSON.stringify(http5xx)}`).toEqual([]);
+    expect(pageErrors, `Unexpected uncaught JS errors: ${JSON.stringify(pageErrors)}`).toEqual([]);
+  });
 });
