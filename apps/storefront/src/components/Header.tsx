@@ -5,16 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCart } from "../context/CartContext";
-import { clientApiFetch, formatMoney } from "../lib/api";
+import { formatMoney } from "../lib/api";
+import {
+  DEFAULT_SEARCH_DEBOUNCE_MS,
+  useProductSearch,
+} from "../hooks/useProductSearch";
 import styles from "./Header.module.css";
-
-interface HeaderSearchProduct {
-  id: number;
-  slug: string;
-  name: string;
-  image_url: string;
-  base_price_cents: number;
-}
 
 const NAV_LINKS = [
   { href: "/shop", label: "Shop All" },
@@ -29,32 +25,18 @@ export default function Header() {
   const router = useRouter();
   const { cart, openCart } = useCart();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<HeaderSearchProduct[]>([]);
-  const [loading, setLoading] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState("");
 
-  // Preserves v0 header search fetch until FE-02 introduces useProductSearch (debounce + AbortController).
+  const { results, loading } = useProductSearch(query, {
+    debounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
+    enabled: showDropdown,
+  });
+
   function handleSearchChange(next: string) {
     setQuery(next);
-    const trimmed = next.trim();
-    if (!trimmed) {
-      setResults([]);
-      setLoading(false);
-      setShowDropdown(false);
-      return;
-    }
-    setShowDropdown(true);
-    setLoading(true);
-    clientApiFetch("/api/search?q=" + encodeURIComponent(trimmed))
-      .then((data: { products?: HeaderSearchProduct[] }) => {
-        setResults(data?.products || []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        setLoading(false);
-      });
+    setShowDropdown(Boolean(next.trim()));
   }
 
   function handleDesktopSubmit(e: FormEvent<HTMLFormElement>) {

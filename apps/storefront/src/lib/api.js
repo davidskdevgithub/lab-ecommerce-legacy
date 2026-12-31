@@ -1,5 +1,9 @@
-// Deliberate legacy client/server API helper (plain JavaScript, no types, no caching)
-import { beginClientFetchSpan, endClientFetchSpan } from "./rum/client";
+// Client/server API helper with RUM trace propagation and abort-safe cancellation
+import {
+  beginClientFetchSpan,
+  cancelClientFetchSpan,
+  endClientFetchSpan,
+} from "./rum/client.js";
 
 export function getServerApiBase() {
   return (
@@ -79,10 +83,24 @@ export async function clientApiFetch(path, options = {}) {
     headers["x-cart-session"] = sessionId;
   }
 
+  const signal = options.signal;
   const spanCtx =
     typeof window !== "undefined" ? beginClientFetchSpan(path, options.method || "GET") : null;
   if (spanCtx && !headers["traceparent"]) {
     headers["traceparent"] = spanCtx.traceparent;
+  }
+
+  const onAbort = () => {
+    if (spanCtx) {
+      cancelClientFetchSpan(spanCtx);
+    }
+  };
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
   }
 
   let res;
@@ -92,13 +110,41 @@ export async function clientApiFetch(path, options = {}) {
       headers,
     });
   } catch (networkErr) {
+    if (signal) {
+      signal.removeEventListener("abort", onAbort);
+    }
+    const isAbort = networkErr?.name === "AbortError" || Boolean(signal?.aborted);
     if (spanCtx) {
-      endClientFetchSpan(spanCtx, 0, 0, networkErr?.message || "network_error");
+      if (isAbort) {
+        cancelClientFetchSpan(spanCtx);
+      } else {
+        endClientFetchSpan(spanCtx, 0, 0, networkErr?.message || "network_error");
+      }
     }
     throw networkErr;
   }
 
-  const text = await res.text();
+  let text;
+  try {
+    text = await res.text();
+  } catch (readErr) {
+    if (signal) {
+      signal.removeEventListener("abort", onAbort);
+    }
+    const isAbort = readErr?.name === "AbortError" || Boolean(signal?.aborted);
+    if (spanCtx) {
+      if (isAbort) {
+        cancelClientFetchSpan(spanCtx);
+      } else {
+        endClientFetchSpan(spanCtx, 0, 0, readErr?.message || "body_read_error");
+      }
+    }
+    throw readErr;
+  }
+
+  if (signal) {
+    signal.removeEventListener("abort", onAbort);
+  }
   if (spanCtx) {
     endClientFetchSpan(spanCtx, res.status, text.length, res.ok ? "" : `status_${res.status}`);
   }
