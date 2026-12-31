@@ -1,5 +1,5 @@
 // Browser performance & error observers (web-vitals/attribution, LoAF/longtask, hydration, errors).
-import { normalizeRating, sanitizeSelector } from "./contract";
+import { normalizeRating, sanitizeSelector } from "./contract.js";
 
 const round1 = (n) => Math.round((n || 0) * 10) / 10;
 const round4 = (n) => Math.round((n || 0) * 10000) / 10000;

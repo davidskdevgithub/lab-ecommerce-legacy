@@ -147,30 +147,31 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
-      - name: Run Desktop E2E Smoke (blocking gate)
+      - name: Run Desktop & Mobile 390px E2E Smoke (blocking gates)
         env:
           BASE_URL: http://localhost:3000
           API_URL: http://localhost:8080
           SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
-          PLAYWRIGHT_HTML_REPORT: playwright-report/desktop
-        run: pnpm exec playwright test e2e/smoke.desktop.spec.ts --output=test-results/desktop
+          ENFORCE_MOBILE_SMOKE: "1"
+          PLAYWRIGHT_HTML_REPORT: playwright-report/blocking
+        run: pnpm exec playwright test e2e/smoke.desktop.spec.ts e2e/smoke.mobile.spec.ts --output=test-results/blocking
 
-      # Diagnostic in M0 (non-blocking until FE-01 sets ENFORCE_MOBILE_SMOKE=1 and FE-08 sets ENFORCE_A11Y_GATE=1)
-      - name: Run Mobile 390px & WCAG 2.2 AA Baseline Scans (diagnostic in M0)
+      # Diagnostic until FE-08 sets ENFORCE_A11Y_GATE=1
+      - name: Run WCAG 2.2 AA Baseline Scan (diagnostic until FE-08)
         continue-on-error: true
         env:
           BASE_URL: http://localhost:3000
           API_URL: http://localhost:8080
           SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
           PLAYWRIGHT_HTML_REPORT: playwright-report/diagnostic
-        run: pnpm exec playwright test e2e/smoke.mobile.spec.ts e2e/a11y.wcag.spec.ts --output=test-results/diagnostic
+        run: pnpm exec playwright test e2e/a11y.wcag.spec.ts --output=test-results/diagnostic
 
       - name: Publish E2E & Baseline Summary
         if: always()
         run: |
           node -e '
             const fs = require("node:fs");
-            const lines = ["### M0 E2E & Baseline Summary", ""];
+            const lines = ["### E2E & Baseline Summary", ""];
             if (fs.existsSync("test-results/mobile-smoke-summary.json")) {
               const m = JSON.parse(fs.readFileSync("test-results/mobile-smoke-summary.json", "utf8"));
               lines.push("#### Mobile 390px Smoke (`" + m.mode + "`)");
