@@ -1,25 +1,27 @@
+@import "../styles/tokens.css";
+
 /* ==========================================================================
-   LEGACY MONOLITHIC GLOBAL STYLESHEET (v0)
-   Sober specialty-coffee palette with deliberate legacy CSS debt & a11y gaps:
-   - Global outline removal (*:focus { outline: none !important })
-   - Low-contrast muted metadata & badges (< 4.5:1 WCAG AA)
-   - Unstructured overrides, magic pixel dimensions, specificity hacks
+   LEGACY MONOLITHIC GLOBAL STYLESHEET (v0 -> encapsulated in @layer legacy)
+   Sober specialty-coffee palette with deliberate legacy CSS debt & a11y gaps
+   remediated incrementally through M1-M3 per ADR 0003.
    ========================================================================== */
 
+@layer legacy {
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
-/* Deliberate WCAG 2.2 AA violation (2.4.7 Focus Visible) */
+/* Legacy focus suppression (remediated globally in FE-08; non-!important so
+   migrated CSS Modules with :focus-visible win cleanly via Cascade Layers) */
 *:focus,
 button:focus,
 a:focus,
 input:focus,
 select:focus {
-  outline: none !important;
-  box-shadow: none !important;
+  outline: none;
+  box-shadow: none;
 }
 
 html,
@@ -799,18 +801,129 @@ img {
   font-size: 13px;
 }
 
+/* Sticky header scroll-margin offsets for interactive controls (FE-01) */
+button,
+a,
+input,
+select,
+.variant-pill,
+.purchase-option,
+.filter-chip,
+.btn-primary,
+.btn-outline,
+.btn-light {
+  scroll-margin-top: var(--scroll-offset, 88px);
+}
+
 @media (max-width: 960px) {
   .product-grid,
   .plp-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .category-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .plp-layout,
   .pdp-grid,
   .checkout-grid,
   .footer-inner {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .pdp-grid {
+    gap: 28px;
+  }
+}
+
+@media (max-width: 767px) {
+  .page-container {
+    padding: 24px 16px 56px;
+  }
+  .promo-top-bar {
+    padding: 10px 14px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .promo-top-bar .promo-cta {
+    display: inline-block;
+    margin-left: 8px;
+  }
+  .hero-img-raw {
+    min-height: 320px;
+  }
+  .hero-overlay {
+    padding: 24px 16px;
+  }
+  .hero-title {
+    font-size: clamp(30px, 8vw, 56px);
+  }
+  .hero-subtitle {
+    font-size: 14px;
+    margin-bottom: 20px;
+  }
+  .section-block {
+    margin-top: 36px;
+  }
+  .section-heading-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .section-title-fake {
+    font-size: clamp(24px, 6vw, 32px);
+  }
+  .dynamic-roast-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 20px 16px;
+    gap: 16px;
+  }
+  .plp-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pdp-info h1 {
+    font-size: clamp(28px, 7vw, 40px);
+  }
+  .pdp-price-row {
+    flex-wrap: wrap;
+  }
+  .site-footer {
+    padding: 36px 16px;
+    margin-top: 48px;
+  }
+  .site-footer form {
+    flex-wrap: wrap;
+  }
+  .site-footer input {
+    min-width: 0;
+  }
+  .sidecart-drawer {
+    width: min(420px, 100vw);
+    max-width: 100vw;
+  }
+  .sidecart-foot form input {
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  .category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .product-grid,
+  .plp-grid,
+  .pdp-specs,
+  .reviews-list,
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .product-card-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .checkout-card {
+    padding: 18px 16px;
+  }
+}
 }
