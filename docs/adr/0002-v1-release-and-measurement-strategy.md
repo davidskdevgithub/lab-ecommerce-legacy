@@ -88,7 +88,7 @@ flowchart TD
 
 Respetando la disciplina de [ADR 0001](./0001-observability-architecture.md) (mantener el stack muy por debajo de `10,000` series activas en Grafana Cloud Free):
 
-- **Etiqueta cerrada única para experimentos en Mimir:** introducir únicamente `exp_variant` ∈ `{"none", "control", "treatment"}` en las **métricas clave de decisión** (CWV principales `lcp_ms`, `cls`, `inp_ms`, `ttfb_ms`, `lcp_subpart_ms`, `rum.funnel.events_total`, `rum.errors_total` y métricas HTTP de `ecommerce-api`).
+- **Etiqueta cerrada única para experimentos en Mimir:** introducir únicamente `exp_variant` ∈ `{"none", "control", "treatment"}` en las **métricas clave de decisión** (CWV principales `lcp_ms`, `cls`, `inp_ms`, `ttfb_ms`, `lcp_subpart_ms`, main-thread `long_tasks_total` / `blocking_time_ms` para `FE-07`, `rum.funnel.events_total`, `rum.errors_total`, gauges `synthetic_browser_{step,journey}_*` durante `exp_variant_mode="ab"`, y métricas HTTP de `ecommerce-api`).
   - *Impacto real en cardinalidad:* hoy `v0` consume `~1,000–1,600` series porque `device_class="mobile"` tiene `0` series. Al corregir `FE-01`, la aparición de `mobile` duplicará el bloque RUM; sumando `exp_variant` (`control` + `treatment`) durante una ventana A/B activa (1 solo experimento a la vez), el total proyectado queda en **`~4,000–5,500` series activas** (< 60% del techo de `10,000`).
   - *Check pre-experimento obligatorio:* antes de encender `EXP_MODE=ab`, verificar en Grafana Cloud que las series activas sean `< 6,000`.
 - **Contexto granular solo en Traces y Logs:** la lista completa de flags activos (`flags.sql_batch=true`, `exp.active=pdp_rsc`) se adjunta exclusivamente como atributos de span en **Tempo** y structured metadata en **Loki**, nunca como labels de métricas en Mimir.

@@ -182,26 +182,62 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       scenario: s.scenario || "happy-path",
     };
 
-    pushGauge("synthetic.browser.journey.duration_ms", "ms", s.overall.journey_duration_ms.p75, baseAttrs);
-    pushGauge("synthetic.browser.journey.transfer_bytes", "By", s.overall.transfer_bytes_per_journey.p75, baseAttrs);
-    pushGauge("synthetic.browser.journey.requests", "1", s.overall.requests_per_journey.p75, baseAttrs);
+    const emitSteps = (
+      attrs: Record<string, PrimitiveAttrValue>,
+      byStep: BrowserRunSummary["by_step"]
+    ) => {
+      for (const [step, agg] of Object.entries(byStep)) {
+        const stepAttrs = { ...attrs, "route.template": step };
+        if (agg.lcp_ms.count > 0) pushGauge("synthetic.browser.step.lcp_ms", "ms", agg.lcp_ms.p75, stepAttrs);
+        if (agg.inp_ms.count > 0) pushGauge("synthetic.browser.step.inp_ms", "ms", agg.inp_ms.p75, stepAttrs);
+        if (agg.ttfb_ms.count > 0) pushGauge("synthetic.browser.step.ttfb_ms", "ms", agg.ttfb_ms.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.cls", "1", agg.cls.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.duration_ms", "ms", agg.duration_ms.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.transfer_bytes", "By", agg.transfer_bytes.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.request_count", "1", agg.request_count.p75, stepAttrs);
+      }
+    };
 
+    const emitJourneyGauges = (
+      attrs: Record<string, PrimitiveAttrValue>,
+      overall: BrowserRunSummary["overall"]
+    ) => {
+      pushGauge("synthetic.browser.journey.duration_ms", "ms", overall.journey_duration_ms.p75, attrs);
+      pushGauge("synthetic.browser.journey.transfer_bytes", "By", overall.transfer_bytes_per_journey.p75, attrs);
+      pushGauge("synthetic.browser.journey.requests", "1", overall.requests_per_journey.p75, attrs);
+    };
+
+    const abEntries =
+      s.exp_variant_mode === "ab" && s.by_variant
+        ? Object.entries(s.by_variant).filter(
+            ([variant]) => variant === "control" || variant === "treatment"
+          )
+        : [];
+
+    // 1) Browser gauges:
+    // - In paired A/B runs (`exp_variant_mode="ab"`), emit ONLY per-arm series (`control`/`treatment`)
+    //   so existing unfiltered `avg(...)` dashboard panels average the two arms cleanly instead of
+    //   mixing `(aggregate + control + treatment) / 3`, and to save ~119 active Mimir series.
+    //   Exact pooled aggregates remain persisted in the simulator SQLite `overall`/`by_step` summary.
+    // - In non-A/B modes (`control`, `treatment`, `none`), keep the exact pre-existing aggregate shape.
+    if (abEntries.length > 0) {
+      for (const [variant, vs] of abEntries) {
+        const variantAttrs = { ...baseAttrs, "exp.variant": variant };
+        emitJourneyGauges(variantAttrs, vs.overall);
+        emitSteps(variantAttrs, vs.by_step);
+      }
+    } else {
+      emitJourneyGauges(baseAttrs, s.overall);
+      emitSteps(baseAttrs, s.by_step);
+    }
+
+    // 2) Counters stay aggregate-only across all modes to avoid double-counting `sum(...)`.
+    // Per-arm iteration/error counts live in the simulator SQLite `by_variant` summary.
     const totalErrors =
       s.overall.console_errors_total + s.overall.page_errors_total + s.overall.http_errors_total;
     pushCounter("synthetic.browser.errors_total", totalErrors, { ...baseAttrs, kind: "all" });
     pushCounter("synthetic.browser.iterations_total", s.iterations_succeeded, { ...baseAttrs, outcome: "succeeded" });
     pushCounter("synthetic.browser.iterations_total", s.iterations_failed, { ...baseAttrs, outcome: "failed" });
-
-    for (const [step, agg] of Object.entries(s.by_step)) {
-      const stepAttrs = { ...baseAttrs, "route.template": step };
-      if (agg.lcp_ms.count > 0) pushGauge("synthetic.browser.step.lcp_ms", "ms", agg.lcp_ms.p75, stepAttrs);
-      if (agg.inp_ms.count > 0) pushGauge("synthetic.browser.step.inp_ms", "ms", agg.inp_ms.p75, stepAttrs);
-      if (agg.ttfb_ms.count > 0) pushGauge("synthetic.browser.step.ttfb_ms", "ms", agg.ttfb_ms.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.cls", "1", agg.cls.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.duration_ms", "ms", agg.duration_ms.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.transfer_bytes", "By", agg.transfer_bytes.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.request_count", "1", agg.request_count.p75, stepAttrs);
-    }
   }
 
   private collectApiMetrics(
