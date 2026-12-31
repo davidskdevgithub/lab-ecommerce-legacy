@@ -43,9 +43,54 @@ export function getOrCreateCartSession() {
   }
 }
 
-export async function serverApiGet(path, incomingHeaders) {
+/**
+ * Server-side fetch helper for Next.js RSC / SSR callers.
+ *
+ * Backward-compatible default (`fetchOptions` omitted): uses `cache: "no-store"`.
+ *
+ * Cacheable mode (`fetchOptions.next.revalidate > 0` or `fetchOptions.next.revalidate === false`):
+ * omits `cache: "no-store"` (Next.js 15 rejects both together) and throws a `TypeError`
+ * if a caller passes `cache: "no-store"` alongside a cacheable `next.revalidate`.
+ *
+ * Trace propagation (`traceparent` + active OTel span context) is applied unconditionally:
+ * Next.js 15.5's incremental-cache strips `traceparent`/`tracestate` before computing Data
+ * Cache keys, giving both Data Cache hits and linked Tempo spans on cache misses, while
+ * forwarding `x-synthetic-traffic-key` and normalized `x-exp-variant` (matching Go API
+ * `Vary: Accept-Encoding, x-exp-variant`).
+ *
+ * @param {string} path
+ * @param {{ get(name: string): string | null } | null | undefined} [incomingHeaders]
+ * @param {RequestInit & { next?: { revalidate?: number | false; tags?: string[] } }} [fetchOptions]
+ * @returns {Promise<any>}
+ */
+export async function serverApiGet(path, incomingHeaders, fetchOptions = {}) {
   const base = getServerApiBase();
-  const reqHeaders = {};
+  const {
+    headers: extraHeaders,
+    cache: explicitCache,
+    next: nextOptions,
+    ...restOptions
+  } = fetchOptions || {};
+  const revalidate =
+    nextOptions && typeof nextOptions === "object"
+      ? nextOptions.revalidate
+      : undefined;
+  const isTimedCache =
+    typeof revalidate === "number" && Number.isFinite(revalidate) && revalidate > 0;
+  const isInfiniteCache = revalidate === false;
+  const isCacheable = isTimedCache || isInfiniteCache;
+
+  if (explicitCache === "no-store" && isCacheable) {
+    throw new TypeError(
+      "serverApiGet: conflicting cache: 'no-store' and cacheable next.revalidate (" +
+        String(revalidate) +
+        ") on " +
+        path
+    );
+  }
+
+  const reqHeaders =
+    extraHeaders == null ? {} : Object.fromEntries(new Headers(extraHeaders));
   if (incomingHeaders) {
     const synthKey = incomingHeaders.get("x-synthetic-traffic-key");
     if (synthKey) {
@@ -68,13 +113,27 @@ export async function serverApiGet(path, incomingHeaders) {
     }
   } catch {}
 
-  // Deliberate legacy antipattern: cache: 'no-store' on every SSR fetch
-  const res = await fetch(base + path, {
-    cache: "no-store",
+  const init = {
+    ...restOptions,
     headers: reqHeaders,
-  });
+  };
+  if (isCacheable) {
+    init.next = nextOptions;
+  } else if (revalidate === 0) {
+    init.next = nextOptions;
+  } else {
+    // Default legacy behavior: cache: 'no-store' on SSR fetches without revalidate
+    init.cache = explicitCache || "no-store";
+    if (nextOptions && typeof nextOptions === "object") {
+      init.next = nextOptions;
+    }
+  }
+
+  const res = await fetch(base + path, init);
   if (!res.ok) {
-    throw new Error("API error " + res.status + " on " + path);
+    const err = new Error("API error " + res.status + " on " + path);
+    err.status = res.status;
+    throw err;
   }
   return res.json();
 }

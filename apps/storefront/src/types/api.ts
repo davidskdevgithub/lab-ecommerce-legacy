@@ -86,7 +86,82 @@ export interface Product {
   is_subscribable?: boolean;
   subscription_discount_pct?: number;
   bag_count?: number;
+  rating_avg?: number;
+  review_count?: number;
   variants?: ProductVariant[];
+}
+
+export interface ProductCardItem {
+  id: number;
+  slug: string;
+  name: string;
+  category_id: number;
+  category_slug?: string;
+  category_name?: string;
+  product_type: string;
+  origin?: string;
+  roast_level?: string;
+  flavor_notes?: string[];
+  short_description?: string;
+  image_url: string;
+  base_price_cents: number;
+  is_featured?: boolean;
+  is_subscribable?: boolean;
+  subscription_discount_pct?: number;
+  bag_count?: number;
+  rating_avg?: number;
+  review_count?: number;
+  default_variant?: ProductVariant;
+  variant_count: number;
+  min_price_cents: number;
+  available_grinds: string[];
+}
+
+export type InventoryStatus = "in_stock" | "low_stock" | "out_of_stock";
+
+export interface InventoryEntry {
+  variant_id: number;
+  sku: string;
+  stock_quantity: number;
+  status: InventoryStatus;
+}
+
+export interface ProductInventoryResponse {
+  product_id: number;
+  inventory: InventoryEntry[];
+  checked_at: string;
+}
+
+export interface ProductReview {
+  id: number;
+  product_id: number;
+  author_name: string;
+  author_city: string;
+  rating: number;
+  title: string;
+  body: string;
+  brew_method_used: string;
+  verified_purchase: boolean;
+  created_at: string;
+}
+
+export interface ProductReviewsResponse {
+  product_id: number;
+  review_count: number;
+  rating_avg: number;
+  reviews: ProductReview[];
+}
+
+export interface ProductBySlugResponse {
+  product: Product & { variants?: ProductVariant[] };
+  inventory?: ProductInventoryResponse;
+  reviews?: ProductReviewsResponse;
+  recommendations?: ProductCardItem[];
+}
+
+export interface ProductRecommendationsResponse {
+  product_id: number;
+  recommendations: ProductCardItem[];
 }
 
 export interface SearchResponse {

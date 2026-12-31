@@ -9,7 +9,9 @@ export default function ProductCard({ product }) {
   const { addItem } = useCart();
 
   const defaultVariant =
-    (product.variants || []).find((v) => v.is_default) || (product.variants || [])[0];
+    product.default_variant ||
+    (product.variants || []).find((v) => v.is_default) ||
+    (product.variants || [])[0];
   const notes = Array.isArray(product.flavor_notes) ? product.flavor_notes : [];
 
   function handleQuickAdd(e) {
