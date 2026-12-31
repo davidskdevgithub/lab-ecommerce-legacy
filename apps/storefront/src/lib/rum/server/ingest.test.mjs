@@ -10,6 +10,8 @@ const DECISION_INSTRUMENTS = new Set([
   "lcpSubpartMs",
   "funnelEventsTotal",
   "errorsTotal",
+  "longTasksTotal",
+  "blockingTimeMs",
 ]);
 
 const NON_DECISION_INSTRUMENTS = new Set([
@@ -17,8 +19,6 @@ const NON_DECISION_INSTRUMENTS = new Set([
   "inpSubpartMs",
   "cwvSamplesTotal",
   "hydrationMs",
-  "longTasksTotal",
-  "blockingTimeMs",
   "clientFetchDurationMs",
   "clientFetchBytes",
   "clientFetchOverlappingTotal",
@@ -219,7 +219,7 @@ function buildFullRumBatch(expVariant) {
 }
 
 describe("RUM server ingest — strict Mimir cardinality guardrail & server-authoritative exp.variant", () => {
-  it("attaches exp.variant ONLY to the 7 key decision metrics, never exp.active on metrics, and both on spans/logs", async () => {
+  it("attaches exp.variant ONLY to the 9 key decision metrics, never exp.active on metrics, and both on spans/logs", async () => {
     const mock = createMockTelemetry();
     const batch = buildFullRumBatch("treatment");
 

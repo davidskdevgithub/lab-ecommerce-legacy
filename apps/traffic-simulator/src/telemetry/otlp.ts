@@ -182,9 +182,34 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       scenario: s.scenario || "happy-path",
     };
 
-    pushGauge("synthetic.browser.journey.duration_ms", "ms", s.overall.journey_duration_ms.p75, baseAttrs);
-    pushGauge("synthetic.browser.journey.transfer_bytes", "By", s.overall.transfer_bytes_per_journey.p75, baseAttrs);
-    pushGauge("synthetic.browser.journey.requests", "1", s.overall.requests_per_journey.p75, baseAttrs);
+    const emitSteps = (
+      attrs: Record<string, PrimitiveAttrValue>,
+      byStep: BrowserRunSummary["by_step"]
+    ) => {
+      for (const [step, agg] of Object.entries(byStep)) {
+        const stepAttrs = { ...attrs, "route.template": step };
+        if (agg.lcp_ms.count > 0) pushGauge("synthetic.browser.step.lcp_ms", "ms", agg.lcp_ms.p75, stepAttrs);
+        if (agg.inp_ms.count > 0) pushGauge("synthetic.browser.step.inp_ms", "ms", agg.inp_ms.p75, stepAttrs);
+        if (agg.ttfb_ms.count > 0) pushGauge("synthetic.browser.step.ttfb_ms", "ms", agg.ttfb_ms.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.cls", "1", agg.cls.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.duration_ms", "ms", agg.duration_ms.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.transfer_bytes", "By", agg.transfer_bytes.p75, stepAttrs);
+        pushGauge("synthetic.browser.step.request_count", "1", agg.request_count.p75, stepAttrs);
+      }
+    };
+
+    const emitJourneyGauges = (
+      attrs: Record<string, PrimitiveAttrValue>,
+      overall: BrowserRunSummary["overall"]
+    ) => {
+      pushGauge("synthetic.browser.journey.duration_ms", "ms", overall.journey_duration_ms.p75, attrs);
+      pushGauge("synthetic.browser.journey.transfer_bytes", "By", overall.transfer_bytes_per_journey.p75, attrs);
+      pushGauge("synthetic.browser.journey.requests", "1", overall.requests_per_journey.p75, attrs);
+    };
+
+    // 1) Aggregate series across all arms — unchanged, keeps existing dashboards working.
+    emitJourneyGauges(baseAttrs, s.overall);
+    emitSteps(baseAttrs, s.by_step);
 
     const totalErrors =
       s.overall.console_errors_total + s.overall.page_errors_total + s.overall.http_errors_total;
@@ -192,15 +217,18 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
     pushCounter("synthetic.browser.iterations_total", s.iterations_succeeded, { ...baseAttrs, outcome: "succeeded" });
     pushCounter("synthetic.browser.iterations_total", s.iterations_failed, { ...baseAttrs, outcome: "failed" });
 
-    for (const [step, agg] of Object.entries(s.by_step)) {
-      const stepAttrs = { ...baseAttrs, "route.template": step };
-      if (agg.lcp_ms.count > 0) pushGauge("synthetic.browser.step.lcp_ms", "ms", agg.lcp_ms.p75, stepAttrs);
-      if (agg.inp_ms.count > 0) pushGauge("synthetic.browser.step.inp_ms", "ms", agg.inp_ms.p75, stepAttrs);
-      if (agg.ttfb_ms.count > 0) pushGauge("synthetic.browser.step.ttfb_ms", "ms", agg.ttfb_ms.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.cls", "1", agg.cls.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.duration_ms", "ms", agg.duration_ms.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.transfer_bytes", "By", agg.transfer_bytes.p75, stepAttrs);
-      pushGauge("synthetic.browser.step.request_count", "1", agg.request_count.p75, stepAttrs);
+    // 2) Per-arm series (`exp.variant`) — the A/B comparison axis required by FE-05..FE-07.
+    // Emitted ONLY for real paired A/B runs (`exp_variant_mode="ab"`) so that
+    // control/treatment-only runs keep the exact pre-existing series shape.
+    // Gauges only: counters are intentionally left aggregate-only to avoid
+    // double-counting `sum(...)` across the aggregate and per-arm series. Per-arm
+    // iteration/error counts live in the simulator SQLite `by_variant` summary.
+    if (s.exp_variant_mode === "ab" && s.by_variant) {
+      for (const [variant, vs] of Object.entries(s.by_variant)) {
+        const variantAttrs = { ...baseAttrs, "exp.variant": variant };
+        emitJourneyGauges(variantAttrs, vs.overall);
+        emitSteps(variantAttrs, vs.by_step);
+      }
     }
   }
 

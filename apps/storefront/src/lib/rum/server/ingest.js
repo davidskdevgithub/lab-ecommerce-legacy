@@ -20,8 +20,17 @@ import { getRumInstruments } from "./otelMetrics.js";
 import { exportBrowserLogs, exportBrowserSpans } from "./otlpExport.js";
 
 // Strict Mimir cardinality budget (ADR 0002 §3):
-// `exp.variant` is attached ONLY to the 7 key decision metrics:
-// lcpMs, cls, inpMs, ttfbMs, lcpSubpartMs, funnelEventsTotal, errorsTotal.
+// `exp.variant` is attached ONLY to the 9 key decision metrics:
+// lcpMs, cls, inpMs, ttfbMs, lcpSubpartMs, funnelEventsTotal, errorsTotal,
+// longTasksTotal, blockingTimeMs.
+//
+// The two main-thread instruments (longTasksTotal, blockingTimeMs) were promoted to
+// decision metrics because FE-07's acceptance criterion is a *per-arm* drop in
+// `rum_blocking_time_ms` / `rum_long_tasks_total`; without the label that comparison is
+// not computable in Mimir (it was only available as a variant-less aggregate).
+// Cardinality stays bounded: `exp.variant` is a closed 3-value allowlist
+// (none|control|treatment) enforced by normalizeExpVariant.
+//
 // `exp.active` is NEVER attached to any Mimir metric (only Tempo spans & Loki logs).
 const CWV_CONFIG = {
   LCP: {
@@ -110,8 +119,8 @@ function handleHydration(item, ctx) {
 function handleLoaf(item, ctx) {
   const count = finiteNumber(item.count, 1, 500);
   const blockingMs = finiteNumber(item.blockingMs, 0, 60000);
-  if (count !== null) ctx.instruments.longTasksTotal.add(Math.round(count), ctx.baseLabels);
-  if (blockingMs !== null && blockingMs > 0) ctx.instruments.blockingTimeMs.record(blockingMs, ctx.baseLabels);
+  if (count !== null) ctx.instruments.longTasksTotal.add(Math.round(count), ctx.decisionLabels);
+  if (blockingMs !== null && blockingMs > 0) ctx.instruments.blockingTimeMs.record(blockingMs, ctx.decisionLabels);
 }
 
 function handleFunnel(item, ctx) {

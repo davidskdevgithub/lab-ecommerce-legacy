@@ -32,6 +32,7 @@ Referencia de consulta para el puente **MCP de Grafana** (cómo instalarlo y reg
 | `device_class` | `desktop`, `mobile` |
 | `cwv_rating` | `good`, `needs_improvement`, `poor` |
 | `funnel_event` | `add_to_cart`, `page_view`, `promo_applied`, `search_performed`, `search_zero_results`, `sidecart_opened`, `variant_selected` |
+| `exp_variant` | `none`, `control`, `treatment` |
 
 > **`http_route` no es cerrado ni consistente:** conviven la ruta patrón de Go (`/api/products/{id}/reviews`), la misma con método (`GET /api/products`) y la cruda (`/api/products`). Filtrá con regex tolerante (`=~"^(GET )?/api/products.*"`) y no agregues por `http_route` sin normalizar.
 
@@ -40,6 +41,22 @@ Referencia de consulta para el puente **MCP de Grafana** (cómo instalarlo y reg
 - **RUM histograms** (`_bucket` / `_count` / `_sum`): `rum_cwv_lcp_ms_milliseconds`, `rum_cwv_lcp_subpart_ms_milliseconds`, `rum_cwv_inp_ms_milliseconds`, `rum_cwv_inp_subpart_ms_milliseconds`, `rum_cwv_cls`, `rum_cwv_ttfb_ms_milliseconds`, `rum_cwv_fcp_ms_milliseconds`, `rum_hydration_ms_milliseconds`, `rum_blocking_time_ms_milliseconds`, `rum_client_fetch_duration_ms_milliseconds`, `rum_client_fetch_bytes`.
 - **RUM counters**: `rum_cwv_samples_total`, `rum_long_tasks_total`, `rum_client_fetch_overlapping_total`, `rum_funnel_events_total`, `rum_errors_total`.
 - **Synthetic browser**: `synthetic_browser_step_{lcp,inp,ttfb}_ms_milliseconds`, `synthetic_browser_step_{duration_ms_milliseconds,cls_ratio,transfer_bytes,request_count_ratio}`, `synthetic_browser_journey_{duration_ms_milliseconds,transfer_bytes,requests_ratio}`, `synthetic_browser_{iterations,errors}_total`.
+
+### 5.1 Qué métricas llevan `exp_variant` (presupuesto de cardinalidad, ADR 0002 §3)
+
+El label `exp_variant` es un **conjunto cerrado de 3 valores** (`none` | `control` | `treatment`) y se adjunta solo a métricas de decisión, nunca a todas:
+
+| Fuente | Con `exp_variant` | Sin `exp_variant` |
+| --- | --- | --- |
+| RUM (`rum_*`) | `rum_cwv_lcp_ms_milliseconds`, `rum_cwv_lcp_subpart_ms_milliseconds`, `rum_cwv_inp_ms_milliseconds`, `rum_cwv_cls`, `rum_cwv_ttfb_ms_milliseconds`, `rum_funnel_events_total`, `rum_errors_total`, `rum_long_tasks_total`, `rum_blocking_time_ms_milliseconds` | `rum_cwv_fcp_ms_milliseconds`, `rum_cwv_inp_subpart_ms_milliseconds`, `rum_cwv_samples_total`, `rum_hydration_ms_milliseconds`, `rum_client_fetch_*` |
+| Simulator (`synthetic_browser_*`) | `step_*` y `journey_*` **solo cuando `exp_variant_mode="ab"`** | `iterations_total`, `errors_total` (deliberado: evita doble conteo en `sum()`), y todas las series cuando el modo no es `ab` |
+| API (Go) | `http_server_requests_total` | resto de `http_server_*` |
+
+> **`exp_active` nunca va a Mimir.** El nombre del experimento activo solo viaja en spans (Tempo) y logs (Loki). En métricas, el contexto se reconstruye con `exp_variant` + ventana temporal.
+>
+> **`rum_cwv_cls` y `rum_cwv_inp_ms_milliseconds` solo existen si hubo muestras reales.** CLS requiere un layout shift y INP requiere interacción; en páginas servidas en frío sin interacción pueden no emitir ninguna serie. Un `count by (__name__)` vacío para esas métricas no es un bug de instrumentación.
+>
+> **`rum_cwv_samples_total` no lleva `exp_variant`** a propósito: ya tiene `cwv_metric` (5) × `cwv_rating` (4), y sumarle la variante multiplicaría la cardinalidad de un contador diagnóstico sin valor de decisión. Para el conteo por brazo usá `rum_cwv_lcp_ms_milliseconds_count`.
 - **Synthetic API**: `synthetic_api_{requests,errors}_total`, `synthetic_api_latency_p{50,75,95}_ms_milliseconds`, `synthetic_api_endpoint_latency_p95_ms_milliseconds`, `synthetic_api_throughput_rps_per_second`, `synthetic_api_total_bytes`.
 - **API (Go)**: `http_server_requests_total`, `http_server_request_duration_milliseconds_*`, `http_server_response_body_size_bytes_*`, `http_server_rate_limited_total`.
 - **Postgres/DB**: `db_sql_connection_open`, `db_sql_connection_max_open`, `db_sql_connection_wait_total`, `postgresql_backends`, `postgresql_connection_max`, `postgresql_db_size_bytes`.
@@ -56,6 +73,19 @@ histogram_quantile(0.75, sum by (le, route_template) (rate(rum_cwv_lcp_ms_millis
 
 # % de muestras CWV "good"
 100 * sum(increase(rum_cwv_samples_total{cwv_rating="good"}[1h])) / sum(increase(rum_cwv_samples_total[1h]))
+
+# A/B: LCP p75 por brazo y ruta (RUM real)
+histogram_quantile(0.75, sum by (le, exp_variant, route_template) (rate(rum_cwv_lcp_ms_milliseconds_bucket[6h])))
+
+# A/B: INP p75 por brazo (sintético, requiere exp_variant_mode="ab")
+synthetic_browser_step_inp_ms_milliseconds{exp_variant=~"control|treatment"}
+
+# A/B: main-thread por brazo (FE-07)
+histogram_quantile(0.75, sum by (le, exp_variant) (rate(rum_blocking_time_ms_milliseconds_bucket[1h])))
+sum by (exp_variant) (increase(rum_long_tasks_total[1h]))
+
+# A/B: balance del split (debe converger a ~50/50)
+sum by (exp_variant) (rum_cwv_lcp_ms_milliseconds_count)
 
 # p95 latencia API por ruta (20% backend)
 histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_milliseconds_bucket{service_name="ecommerce-api"}[5m])))
