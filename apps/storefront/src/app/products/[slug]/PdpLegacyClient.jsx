@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { clientApiFetch, formatMoney } from "../../../lib/api";
 import { trackFunnelEvent } from "../../../lib/rum/client";
 import { useCart } from "../../../context/CartContext";
@@ -17,14 +17,13 @@ const GRIND_LABELS = {
   none: "Standard",
 };
 
-// Deliberate legacy antipatterns on PDP:
+// Deliberate legacy antipatterns on PDP (control arm for EXP_ACTIVE=pdp_rsc):
 // - Entire page is 'use client' with 5 sequential chained useEffect fetches (waterfall):
 //   1. product -> 2. variants -> 3. inventory -> 4. reviews -> 5. recommendations
 // - Dynamic sections render null while loading (CLS)
 // - Variant & subscription selectors built with plain clickable <div>s (no ARIA/keyboard)
 // - Heavy synchronous work on variant click (bad INP)
-export default function ProductDetailPage({ params }) {
-  const { slug } = use(params);
+export default function PdpLegacyClient({ slug }) {
   const { addItem, loading: cartLoading } = useCart();
 
   const [product, setProduct] = useState(null);
