@@ -18,6 +18,8 @@ type Config struct {
 	AppVersion          string
 	DeployEnv           string
 	FFSQLBatch          bool
+	ExpActive           string
+	ExpMode             string
 }
 
 func Load() Config {
@@ -42,6 +44,28 @@ func Load() Config {
 		AppVersion:          getEnv("APP_VERSION", "v0"),
 		DeployEnv:           getEnv("DEPLOY_ENV", "production"),
 		FFSQLBatch:          getEnvBool("FF_SQL_BATCH", false),
+		ExpActive:           NormalizeExpActive(os.Getenv("EXP_ACTIVE")),
+		ExpMode:             NormalizeExpMode(os.Getenv("EXP_MODE")),
+	}
+}
+
+// NormalizeExpActive constrains EXP_ACTIVE to the closed Carril C allowlist (ADR 0002).
+func NormalizeExpActive(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none", "pdp_rsc", "cwv_v1", "search_v1":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "none"
+	}
+}
+
+// NormalizeExpMode constrains EXP_MODE to the closed allowlist (ADR 0002).
+func NormalizeExpMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "control", "ab", "treatment":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "control"
 	}
 }
 

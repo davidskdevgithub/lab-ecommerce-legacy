@@ -85,7 +85,11 @@ func main() {
 	handler = middleware.SimulatedLatency(cfg.SimulatedLatencyMS)(handler)
 	handler = limiter.Middleware(handler)
 	handler = middleware.Gzip(handler)
-	handler = middleware.Observability(reqLogger)(handler)
+	handler = middleware.ObservabilityWithConfig(reqLogger, middleware.ObservabilityConfig{
+		ExpActive:  cfg.ExpActive,
+		ExpMode:    cfg.ExpMode,
+		FFSQLBatch: cfg.FFSQLBatch,
+	})(handler)
 	handler = middleware.SyntheticAuth(cfg.SyntheticTrafficKey)(handler)
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
 
@@ -99,8 +103,8 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("api listening on :%s (latency=%dms, rate_limit=%d rpm, burst=%d, ff_sql_batch=%t)",
-			cfg.Port, cfg.SimulatedLatencyMS, cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.FFSQLBatch)
+		log.Printf("api listening on :%s (latency=%dms, rate_limit=%d rpm, burst=%d, ff_sql_batch=%t, exp_active=%s, exp_mode=%s)",
+			cfg.Port, cfg.SimulatedLatencyMS, cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.FFSQLBatch, cfg.ExpActive, cfg.ExpMode)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}

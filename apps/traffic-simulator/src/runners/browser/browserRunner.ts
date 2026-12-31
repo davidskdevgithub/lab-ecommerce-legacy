@@ -4,36 +4,24 @@ import type {
   BrowserRunOptions,
   BrowserRunSummary,
   BrowserScenario,
-  BrowserStepAggregate,
   BrowserStepSample,
   DeviceProfile,
+  ExpVariantMode,
   NetworkProfile,
   SimulatorConfig,
 } from "../../types.ts";
-import { summarizeNumbers } from "../../stats.ts";
+import {
+  CdpTransferCoordinator,
+  StepTransferTracker,
+  buildByVariantSummary,
+  isRumUrl,
+  normalizeExpVariantMode,
+  resolveIterationExpVariant,
+  summarizeBrowserIterations,
+} from "../../experiments.ts";
 import { CWV_INIT_SCRIPT, readPageVitals } from "./cwvObserver.ts";
 import { DEVICE_PRESETS, NETWORK_PRESETS } from "./presets.ts";
 import { SCENARIO_RUNNERS } from "./scenarios.ts";
-
-interface StepTracker {
-  transferBytes: number;
-  requestCount: number;
-  consoleErrors: string[];
-  pageErrors: string[];
-  httpErrors: number;
-  pendingReads: Promise<void>[];
-}
-
-function createEmptyTracker(): StepTracker {
-  return {
-    transferBytes: 0,
-    requestCount: 0,
-    consoleErrors: [],
-    pageErrors: [],
-    httpErrors: 0,
-    pendingReads: [],
-  };
-}
 
 function collectTrustedOrigins(cfg: SimulatorConfig): Set<string> {
   const origins = new Set<string>();
@@ -49,6 +37,7 @@ async function runSingleIteration(
   browser: Browser,
   cfg: SimulatorConfig,
   iteration: number,
+  expVariantMode: ExpVariantMode,
   storefrontUrl: string,
   networkProfile: NetworkProfile,
   cpuSlowdownRate: number,
@@ -58,7 +47,9 @@ async function runSingleIteration(
   signal?: AbortSignal
 ): Promise<BrowserIterationResult> {
   const iterStart = performance.now();
+  const expVariant = resolveIterationExpVariant(expVariantMode, iteration);
   const steps: BrowserStepSample[] = [];
+  const cdpTransfers = new CdpTransferCoordinator();
   let context: BrowserContext | null = null;
   let orderNumber: string | undefined;
 
@@ -77,9 +68,14 @@ async function runSingleIteration(
       const req = route.request();
       try {
         if (trustedOrigins.has(new URL(req.url()).origin)) {
-          await route.continue({
-            headers: { ...req.headers(), "x-synthetic-traffic-key": cfg.syntheticTrafficKey },
-          });
+          const headers: Record<string, string> = {
+            ...req.headers(),
+            "x-synthetic-traffic-key": cfg.syntheticTrafficKey,
+          };
+          if (expVariant === "control" || expVariant === "treatment") {
+            headers["x-exp-variant"] = expVariant;
+          }
+          await route.continue({ headers });
           return;
         }
       } catch {}
@@ -92,20 +88,29 @@ async function runSingleIteration(
     // interception bug fails fast and cleanly without wasting 35s of Chromium CPU.
     page.setDefaultTimeout(device === "mobile" && scenario === "happy-path" ? 12000 : 35000);
 
+    let tracker = new StepTransferTracker();
+
     const cdp = await context.newCDPSession(page);
+    await cdp.send("Network.enable");
+    cdp.on("Network.requestWillBeSent", (evt) => {
+      cdpTransfers.onRequestWillBeSent(evt.requestId, evt.request?.url || "", tracker);
+    });
+    cdp.on("Network.loadingFinished", (evt) => {
+      cdpTransfers.onLoadingFinished(evt.requestId, evt.encodedDataLength);
+    });
+    cdp.on("Network.loadingFailed", (evt) => {
+      cdpTransfers.onLoadingFailed(evt.requestId);
+    });
+
     if (networkProfile !== "none") {
-      await cdp.send("Network.enable");
       await cdp.send("Network.emulateNetworkConditions", NETWORK_PRESETS[networkProfile]);
     }
     if (cpuSlowdownRate > 1) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpuSlowdownRate });
     }
 
-    let tracker = createEmptyTracker();
     page.on("response", (res) => {
-      try {
-        if (new URL(res.url()).pathname === "/api/rum") return;
-      } catch {}
+      if (isRumUrl(res.url())) return;
 
       const current = tracker;
       current.requestCount++;
@@ -115,7 +120,7 @@ async function runSingleIteration(
       if (lenHeader) {
         const parsed = Number.parseInt(lenHeader, 10);
         if (Number.isFinite(parsed) && parsed > 0) {
-          current.transferBytes += parsed;
+          current.recordFallbackBytes(parsed);
           return;
         }
       }
@@ -123,7 +128,7 @@ async function runSingleIteration(
         res
           .body()
           .then((body) => {
-            current.transferBytes += body.byteLength;
+            current.recordFallbackBytes(body.byteLength);
           })
           .catch(() => {})
       );
@@ -141,12 +146,16 @@ async function runSingleIteration(
       fn: () => Promise<void>
     ): Promise<void> {
       if (signal?.aborted) throw new Error("Run cancelled");
-      tracker = createEmptyTracker();
+      tracker = new StepTransferTracker();
       const t0 = performance.now();
       await fn();
       await page.waitForTimeout(200);
       if (tracker.pendingReads.length > 0) {
         await Promise.allSettled(tracker.pendingReads);
+      }
+      const drainDeadline = performance.now() + 1000;
+      while (cdpTransfers.inflightSize > 0 && !signal?.aborted && performance.now() < drainDeadline) {
+        await page.waitForTimeout(25);
       }
       const vitals = await readPageVitals(page, isDocumentNavigation);
       steps.push({
@@ -157,7 +166,7 @@ async function runSingleIteration(
         lcp_ms: vitals.lcp,
         cls: vitals.cls,
         inp_ms: vitals.inp,
-        transfer_bytes: tracker.transferBytes,
+        transfer_bytes: tracker.getTransferBytes(),
         request_count: tracker.requestCount,
         console_errors: [...tracker.consoleErrors],
         page_errors: [...tracker.pageErrors],
@@ -176,6 +185,7 @@ async function runSingleIteration(
 
     return {
       iteration,
+      exp_variant: expVariant,
       ok: true,
       order_number: orderNumber,
       total_duration_ms: Math.round(performance.now() - iterStart),
@@ -184,6 +194,7 @@ async function runSingleIteration(
   } catch (err) {
     return {
       iteration,
+      exp_variant: expVariant,
       ok: false,
       error: err instanceof Error ? err.message : String(err),
       order_number: orderNumber,
@@ -191,6 +202,7 @@ async function runSingleIteration(
       steps,
     };
   } finally {
+    cdpTransfers.clear();
     signal?.removeEventListener("abort", onAbort);
     await context?.close().catch(() => {});
   }
@@ -207,6 +219,7 @@ export async function runBrowserSimulation(
   const cpuSlowdownRate = Math.min(Math.max(1, opts.cpuSlowdownRate ?? 4), 6);
   const device: DeviceProfile = opts.device ?? "desktop";
   const scenario: BrowserScenario = opts.scenario ?? "happy-path";
+  const expVariantMode = normalizeExpVariantMode(opts.expVariant ?? cfg.defaultExpVariant);
   const storefrontUrl = (opts.storefrontUrl || cfg.storefrontUrl).replace(/\/$/, "");
   const completeCheckout = opts.completeCheckout ?? true;
 
@@ -237,6 +250,7 @@ export async function runBrowserSimulation(
             activeBrowser,
             cfg,
             iterNum,
+            expVariantMode,
             storefrontUrl,
             networkProfile,
             cpuSlowdownRate,
@@ -255,54 +269,22 @@ export async function runBrowserSimulation(
   }
 
   results.sort((a, b) => a.iteration - b.iteration);
-  const allSteps = results.flatMap((r) => r.steps);
-  const byStep: Record<string, BrowserStepAggregate> = {};
-
-  for (const name of new Set(allSteps.map((s) => s.step))) {
-    const group = allSteps.filter((s) => s.step === name);
-    byStep[name] = {
-      duration_ms: summarizeNumbers(group.map((s) => s.duration_ms), 1),
-      ttfb_ms: summarizeNumbers(group.map((s) => s.ttfb_ms), 1),
-      lcp_ms: summarizeNumbers(group.map((s) => s.lcp_ms), 1),
-      cls: summarizeNumbers(group.map((s) => s.cls), 4),
-      inp_ms: summarizeNumbers(group.map((s) => s.inp_ms), 1),
-      transfer_bytes: summarizeNumbers(group.map((s) => s.transfer_bytes), 0),
-      request_count: summarizeNumbers(group.map((s) => s.request_count), 1),
-      console_errors_total: group.reduce((acc, s) => acc + s.console_errors.length, 0),
-      page_errors_total: group.reduce((acc, s) => acc + s.page_errors.length, 0),
-      http_errors_total: group.reduce((acc, s) => acc + s.http_errors, 0),
-    };
-  }
+  const aggregated = summarizeBrowserIterations(results, iterations);
 
   return {
-    iterations_requested: iterations,
-    iterations_succeeded: results.filter((r) => r.ok).length,
-    iterations_failed: results.filter((r) => !r.ok).length,
+    iterations_requested: aggregated.iterations_requested,
+    iterations_succeeded: aggregated.iterations_succeeded,
+    iterations_failed: aggregated.iterations_failed,
     concurrency,
     network_profile: networkProfile,
     cpu_slowdown_rate: cpuSlowdownRate,
     device,
     scenario,
+    exp_variant_mode: expVariantMode,
     orders_created: results.map((r) => r.order_number).filter((v): v is string => Boolean(v)),
-    overall: {
-      journey_duration_ms: summarizeNumbers(results.map((r) => r.total_duration_ms), 1),
-      ttfb_ms: summarizeNumbers(allSteps.map((s) => s.ttfb_ms), 1),
-      lcp_ms: summarizeNumbers(allSteps.map((s) => s.lcp_ms), 1),
-      cls: summarizeNumbers(allSteps.map((s) => s.cls), 4),
-      inp_ms: summarizeNumbers(allSteps.map((s) => s.inp_ms), 1),
-      transfer_bytes_per_journey: summarizeNumbers(
-        results.map((r) => r.steps.reduce((acc, s) => acc + s.transfer_bytes, 0)),
-        0
-      ),
-      requests_per_journey: summarizeNumbers(
-        results.map((r) => r.steps.reduce((acc, s) => acc + s.request_count, 0)),
-        1
-      ),
-      console_errors_total: allSteps.reduce((acc, s) => acc + s.console_errors.length, 0),
-      page_errors_total: allSteps.reduce((acc, s) => acc + s.page_errors.length, 0),
-      http_errors_total: allSteps.reduce((acc, s) => acc + s.http_errors, 0),
-    },
-    by_step: byStep,
+    overall: aggregated.overall,
+    by_step: aggregated.by_step,
+    by_variant: buildByVariantSummary(results),
     iterations: results,
   };
 }

@@ -1,3 +1,4 @@
+import { VALID_EXP_VARIANT_MODES } from "./experiments.ts";
 import type { CreateRunRequest, SimulatorConfig } from "./types.ts";
 
 const VALID_NETWORK_PROFILES = new Set(["4g", "slow-4g", "none"]);
@@ -46,6 +47,9 @@ export function validateRunRequest(body: CreateRunRequest, cfg: SimulatorConfig)
     if (b.scenario !== undefined && !VALID_SCENARIOS.has(b.scenario)) {
       return "browser.scenario must be 'happy-path' or 'edge-cases'";
     }
+    if (b.expVariant !== undefined && !VALID_EXP_VARIANT_MODES.has(b.expVariant)) {
+      return "browser.expVariant must be 'none', 'ab', 'control', or 'treatment'";
+    }
     if (b.storefrontUrl !== undefined && !isSameOrigin(b.storefrontUrl, cfg.storefrontUrl)) {
       return "browser.storefrontUrl must match configured storefront origin";
     }
@@ -64,6 +68,9 @@ export function validateRunRequest(body: CreateRunRequest, cfg: SimulatorConfig)
     }
     if (a.anonymous !== undefined && typeof a.anonymous !== "boolean") {
       return "api.anonymous must be a boolean";
+    }
+    if (a.expVariant !== undefined && !VALID_EXP_VARIANT_MODES.has(a.expVariant)) {
+      return "api.expVariant must be 'none', 'ab', 'control', or 'treatment'";
     }
     if (a.apiUrl !== undefined && !isSameOrigin(a.apiUrl, cfg.apiUrl)) {
       return "api.apiUrl must match configured API origin";

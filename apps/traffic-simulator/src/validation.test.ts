@@ -23,6 +23,7 @@ describe("validateRunRequest — input bounds & SSRF guard", () => {
             cpuSlowdownRate: 4,
             device: "mobile",
             scenario: "edge-cases",
+            expVariant: "ab",
             storefrontUrl: "http://storefront:3000",
           },
         },
@@ -39,6 +40,7 @@ describe("validateRunRequest — input bounds & SSRF guard", () => {
             concurrency: 10,
             profile: "catalog",
             anonymous: true,
+            expVariant: "treatment",
             apiUrl: "http://api:8080",
           },
         },
@@ -64,6 +66,12 @@ describe("validateRunRequest — input bounds & SSRF guard", () => {
     expect(
       validateRunRequest({ mode: "api", api: { anonymous: "yes" as unknown as boolean } }, CFG)
     ).not.toBeNull();
+    expect(
+      validateRunRequest({ mode: "browser", browser: { expVariant: "canary" as never } }, CFG)
+    ).toContain("browser.expVariant");
+    expect(
+      validateRunRequest({ mode: "api", api: { expVariant: "50_50" as never } }, CFG)
+    ).toContain("api.expVariant");
   });
 
   it("blocks SSRF / synthetic key exfiltration to external origins", () => {

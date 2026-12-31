@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  EXP_VARIANT_HEADER,
+  normalizeExpActive,
+  normalizeExpVariant,
+} from "../../../lib/experiments";
 import { ingestRumBatch } from "../../../lib/rum/server/ingest";
 import {
   allowRumIp,
@@ -42,7 +47,12 @@ export async function POST(request) {
 
   if (body && Array.isArray(body.items) && body.items.length > 0) {
     const trafficType = isSynthetic ? "synthetic" : "real";
-    await ingestRumBatch(body.items.slice(0, MAX_ITEMS_PER_BATCH), trafficType);
+    const expActive = normalizeExpActive(process.env.EXP_ACTIVE);
+    const expVariant = normalizeExpVariant(request.headers.get(EXP_VARIANT_HEADER));
+    await ingestRumBatch(body.items.slice(0, MAX_ITEMS_PER_BATCH), trafficType, {
+      expActive,
+      expVariant,
+    });
   }
 
   return new NextResponse(null, { status: 204 });

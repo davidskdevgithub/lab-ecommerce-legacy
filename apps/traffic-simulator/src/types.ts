@@ -4,6 +4,8 @@ export type NetworkProfile = "4g" | "slow-4g" | "none";
 export type DeviceProfile = "desktop" | "mobile";
 export type BrowserScenario = "happy-path" | "edge-cases";
 export type ApiProfile = "mixed" | "catalog" | "pdp-waterfall" | "search";
+export type ExpVariantMode = "none" | "ab" | "control" | "treatment";
+export type ResolvedExpVariant = "none" | "control" | "treatment";
 
 export interface PercentileStats {
   count: number;
@@ -24,6 +26,7 @@ export interface BrowserRunOptions {
   scenario?: BrowserScenario;
   storefrontUrl?: string;
   completeCheckout?: boolean;
+  expVariant?: ExpVariantMode;
 }
 
 export interface ApiRunOptions {
@@ -32,6 +35,7 @@ export interface ApiRunOptions {
   profile?: ApiProfile;
   anonymous?: boolean;
   apiUrl?: string;
+  expVariant?: ExpVariantMode;
 }
 
 export interface CreateRunRequest {
@@ -58,6 +62,7 @@ export interface BrowserStepSample {
 
 export interface BrowserIterationResult {
   iteration: number;
+  exp_variant: ResolvedExpVariant;
   ok: boolean;
   error?: string;
   order_number?: string;
@@ -78,6 +83,27 @@ export interface BrowserStepAggregate {
   http_errors_total: number;
 }
 
+export interface BrowserOverallAggregate {
+  journey_duration_ms: PercentileStats;
+  ttfb_ms: PercentileStats;
+  lcp_ms: PercentileStats;
+  cls: PercentileStats;
+  inp_ms: PercentileStats;
+  transfer_bytes_per_journey: PercentileStats;
+  requests_per_journey: PercentileStats;
+  console_errors_total: number;
+  page_errors_total: number;
+  http_errors_total: number;
+}
+
+export interface BrowserVariantSummary {
+  iterations_requested: number;
+  iterations_succeeded: number;
+  iterations_failed: number;
+  overall: BrowserOverallAggregate;
+  by_step: Record<string, BrowserStepAggregate>;
+}
+
 export interface BrowserRunSummary {
   iterations_requested: number;
   iterations_succeeded: number;
@@ -87,26 +113,18 @@ export interface BrowserRunSummary {
   cpu_slowdown_rate: number;
   device: DeviceProfile;
   scenario: BrowserScenario;
+  exp_variant_mode: ExpVariantMode;
   orders_created: string[];
-  overall: {
-    journey_duration_ms: PercentileStats;
-    ttfb_ms: PercentileStats;
-    lcp_ms: PercentileStats;
-    cls: PercentileStats;
-    inp_ms: PercentileStats;
-    transfer_bytes_per_journey: PercentileStats;
-    requests_per_journey: PercentileStats;
-    console_errors_total: number;
-    page_errors_total: number;
-    http_errors_total: number;
-  };
+  overall: BrowserOverallAggregate;
   by_step: Record<string, BrowserStepAggregate>;
+  by_variant?: Record<string, BrowserVariantSummary>;
   iterations: BrowserIterationResult[];
 }
 
 export interface ApiRunSummary {
   profile: ApiProfile;
   anonymous: boolean;
+  exp_variant_mode: ExpVariantMode;
   requests_completed: number;
   concurrency: number;
   duration_ms: number;
@@ -143,6 +161,7 @@ export interface SimulatorConfig {
   apiUrl: string;
   syntheticTrafficKey: string;
   maxBrowserConcurrency: number;
+  defaultExpVariant?: ExpVariantMode;
   dbPath?: string;
   otlpEndpoint?: string;
   appVersion?: string;

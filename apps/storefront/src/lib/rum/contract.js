@@ -1,5 +1,9 @@
 // Shared pure RUM contract (client + server Single Source of Truth).
 // Keeps metric labels strictly low-cardinality and sanitizes high-cardinality log fields.
+import {
+  ALLOWED_EXP_VARIANTS as EXP_VARIANT_VALUES,
+  normalizeExpVariant,
+} from "../experiments.ts";
 
 export const ALLOWED_ROUTES = new Set(["home", "plp", "search", "pdp", "checkout", "other"]);
 export const ALLOWED_DEVICES = new Set(["mobile", "desktop"]);
@@ -7,6 +11,8 @@ export const ALLOWED_RATINGS = new Set(["good", "needs_improvement", "poor"]);
 export const ALLOWED_CWV_METRICS = new Set(["LCP", "INP", "CLS", "TTFB", "FCP"]);
 export const ALLOWED_ERROR_KINDS = new Set(["js", "unhandled_rejection", "fetch"]);
 export const ALLOWED_HTTP_METHODS = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
+export const ALLOWED_EXP_VARIANTS = new Set(EXP_VARIANT_VALUES);
+export { normalizeExpVariant };
 
 export const ALLOWED_FUNNEL_EVENTS = new Set([
   "page_view",

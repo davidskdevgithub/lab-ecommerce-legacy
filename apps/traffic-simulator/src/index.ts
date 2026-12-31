@@ -1,4 +1,5 @@
 import { createApp } from "./app.ts";
+import { normalizeExpVariantMode } from "./experiments.ts";
 import type { SimulatorConfig } from "./types.ts";
 import { SqliteRunStore } from "./store/sqliteRunStore.ts";
 import { MemoryRunStore } from "./store/runStore.ts";
@@ -13,6 +14,7 @@ const cfg: SimulatorConfig = {
   apiUrl: process.env.INTERNAL_API_URL || process.env.API_URL || "http://api:8080",
   syntheticTrafficKey: process.env.SYNTHETIC_TRAFFIC_KEY || "dev-synthetic-key-change-me",
   maxBrowserConcurrency: Math.max(1, Number(process.env.SIMULATOR_MAX_CONCURRENCY || 1)),
+  defaultExpVariant: normalizeExpVariantMode(process.env.DEFAULT_EXP_VARIANT),
   dbPath: process.env.SIMULATOR_DB_PATH || "/data/simulator.db",
   otlpEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "",
   appVersion: process.env.APP_VERSION || "v0",
@@ -27,7 +29,7 @@ const telemetry = cfg.otlpEndpoint
 const app = createApp(cfg, { store, telemetry });
 
 console.log(
-  `traffic-simulator listening on :${cfg.port} (storefront=${cfg.storefrontUrl}, api=${cfg.apiUrl}, db=${cfg.dbPath}, otlp=${cfg.otlpEndpoint || "disabled"})`
+  `traffic-simulator listening on :${cfg.port} (storefront=${cfg.storefrontUrl}, api=${cfg.apiUrl}, db=${cfg.dbPath}, otlp=${cfg.otlpEndpoint || "disabled"}, default_exp_variant=${cfg.defaultExpVariant})`
 );
 
 Bun.serve({

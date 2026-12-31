@@ -7,7 +7,7 @@ import {
   View,
 } from "@opentelemetry/sdk-metrics";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
-import { getOtlpBase, getResourceAttributes } from "./otlpExport";
+import { getOtlpBase, getResourceAttributes } from "./otlpExport.js";
 
 const GLOBAL_KEY = "__STOREFRONT_RUM_OTEL__";
 

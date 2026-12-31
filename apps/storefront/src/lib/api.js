@@ -4,6 +4,11 @@ import {
   cancelClientFetchSpan,
   endClientFetchSpan,
 } from "./rum/client.js";
+import {
+  EXP_VARIANT_HEADER,
+  normalizeExpVariant,
+  readClientExpVariant,
+} from "./experiments.ts";
 
 export function getServerApiBase() {
   return (
@@ -50,6 +55,10 @@ export async function serverApiGet(path, incomingHeaders) {
     if (incomingTraceparent) {
       reqHeaders["traceparent"] = incomingTraceparent;
     }
+    const rawExpVariant = incomingHeaders.get(EXP_VARIANT_HEADER);
+    if (rawExpVariant) {
+      reqHeaders[EXP_VARIANT_HEADER] = normalizeExpVariant(rawExpVariant);
+    }
   }
   // Propagate active OTel SSR span context to Go API when instrumentation is active
   try {
@@ -81,6 +90,15 @@ export async function clientApiFetch(path, options = {}) {
   const sessionId = getOrCreateCartSession();
   if (sessionId && !headers["x-cart-session"]) {
     headers["x-cart-session"] = sessionId;
+  }
+  const hasExpVariantHeader = Object.keys(headers).some(
+    (key) => key.toLowerCase() === EXP_VARIANT_HEADER
+  );
+  if (!hasExpVariantHeader && typeof window !== "undefined") {
+    const expVariant = readClientExpVariant();
+    if (expVariant === "control" || expVariant === "treatment") {
+      headers[EXP_VARIANT_HEADER] = expVariant;
+    }
   }
 
   const signal = options.signal;
