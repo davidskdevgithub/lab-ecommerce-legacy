@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ALLOWED_ENDPOINT_TEMPLATES,
+  ALLOWED_EXP_VARIANTS,
   ALLOWED_FUNNEL_EVENTS,
   finiteNumber,
   normalizeApiEndpoint,
+  normalizeExpVariant,
   normalizeRating,
   normalizeRouteTemplate,
   sanitizeMessage,
@@ -74,5 +76,15 @@ describe("RUM contract — zero-PII sanitization and value bounds", () => {
     assert.equal(finiteNumber(-1, 0, 1000), null);
     assert.equal(finiteNumber(Number.NaN, 0, 1000), null);
     assert.equal(finiteNumber(2000, 0, 1000), null);
+  });
+
+  it("normalizes exp_variant strictly against closed ALLOWED_EXP_VARIANTS allowlist", () => {
+    assert.deepEqual([...ALLOWED_EXP_VARIANTS].sort(), ["control", "none", "treatment"]);
+    assert.equal(normalizeExpVariant("none"), "none");
+    assert.equal(normalizeExpVariant("control"), "control");
+    assert.equal(normalizeExpVariant("TREATMENT"), "treatment");
+    assert.equal(normalizeExpVariant("evil_high_card"), "none");
+    assert.equal(normalizeExpVariant(""), "none");
+    assert.equal(normalizeExpVariant(undefined), "none");
   });
 });

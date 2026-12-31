@@ -1,4 +1,5 @@
 import type { ApiProfile, ApiRunOptions, ApiRunSummary, SimulatorConfig } from "../types.ts";
+import { normalizeExpVariantMode, resolveIterationExpVariant } from "../experiments.ts";
 import { summarizeNumbers } from "../stats.ts";
 import { randomHex, type RunTraceContext } from "../telemetry/otlp.ts";
 
@@ -49,6 +50,7 @@ export async function runApiBurst(
 ): Promise<ApiRunSummary> {
   const profile: ApiProfile = opts.profile && PROFILES[opts.profile] ? opts.profile : "mixed";
   const anonymous = Boolean(opts.anonymous);
+  const expVariantMode = normalizeExpVariantMode(opts.expVariant ?? cfg.defaultExpVariant);
   const totalRequests = Math.min(Math.max(1, opts.requests ?? 40), 2000);
   const concurrency = Math.min(Math.max(1, opts.concurrency ?? 8), 50);
   const baseUrl = (opts.apiUrl || cfg.apiUrl).replace(/\/$/, "");
@@ -86,9 +88,13 @@ export async function runApiBurst(
       }
 
       try {
+        const expVariant = resolveIterationExpVariant(expVariantMode, idx + 1);
         const reqHeaders: Record<string, string> = {};
         if (allowSyntheticHeader) {
           reqHeaders["x-synthetic-traffic-key"] = cfg.syntheticTrafficKey;
+          if (expVariant === "control" || expVariant === "treatment") {
+            reqHeaders["x-exp-variant"] = expVariant;
+          }
         }
         if (traceCtx) {
           reqHeaders["traceparent"] = `00-${traceCtx.traceId}-${randomHex(8)}-01`;
@@ -138,6 +144,7 @@ export async function runApiBurst(
   return {
     profile,
     anonymous,
+    exp_variant_mode: expVariantMode,
     requests_completed: latencies.length,
     concurrency: workerCount,
     duration_ms: Math.round(durationMs),

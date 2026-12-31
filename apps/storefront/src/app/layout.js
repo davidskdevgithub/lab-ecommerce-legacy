@@ -6,6 +6,7 @@ import Header from "../components/Header";
 import Sidecart from "../components/Sidecart";
 import Footer from "../components/Footer";
 import RumProvider from "../components/RumProvider";
+import { EXP_VARIANT_HEADER, normalizeExpVariant } from "../lib/experiments";
 
 export const metadata = {
   title: "Roastery — Specialty Coffee",
@@ -19,6 +20,7 @@ export default async function RootLayout({ children }) {
   const runtimeApiUrl = isInternalDockerHost
     ? process.env.INTERNAL_API_URL || "http://api:8080"
     : process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+  const expVariant = normalizeExpVariant(incomingHeaders.get(EXP_VARIANT_HEADER));
 
   return (
     <html lang="en">
@@ -30,7 +32,7 @@ export default async function RootLayout({ children }) {
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.__STOREFRONT_API_URL__ = ${JSON.stringify(runtimeApiUrl)};`,
+            __html: `window.__STOREFRONT_API_URL__ = ${JSON.stringify(runtimeApiUrl)};window.__STOREFRONT_EXP_VARIANT__ = ${JSON.stringify(expVariant)};`,
           }}
         />
       </head>

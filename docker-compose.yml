@@ -45,6 +45,8 @@ services:
       SIMULATED_LATENCY_MS: ${SIMULATED_LATENCY_MS:-80}
       RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
       FF_SQL_BATCH: ${FF_SQL_BATCH:-false}
+      EXP_ACTIVE: ${EXP_ACTIVE:-none}
+      EXP_MODE: ${EXP_MODE:-control}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}
       APP_VERSION: ${APP_VERSION:-v0}
       DEPLOY_ENV: ${DEPLOY_ENV:-production}
@@ -75,6 +77,8 @@ services:
       INTERNAL_API_URL: http://api:8080
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
+      EXP_ACTIVE: ${EXP_ACTIVE:-none}
+      EXP_MODE: ${EXP_MODE:-control}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}
       APP_VERSION: ${APP_VERSION:-v0}
       DEPLOY_ENV: ${DEPLOY_ENV:-production}
@@ -102,6 +106,7 @@ services:
       STOREFRONT_URL: ${SIMULATOR_STOREFRONT_URL:-http://storefront:3000}
       INTERNAL_API_URL: http://api:8080
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
+      DEFAULT_EXP_VARIANT: ${DEFAULT_EXP_VARIANT:-none}
       SIMULATOR_MAX_CONCURRENCY: ${SIMULATOR_MAX_CONCURRENCY:-1}
       SIMULATOR_DB_PATH: /data/simulator.db
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}

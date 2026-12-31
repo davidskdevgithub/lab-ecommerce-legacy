@@ -11,30 +11,40 @@ import {
   HEX_16,
   HEX_32,
   finiteNumber,
+  normalizeExpVariant,
   sanitizeMessage,
   sanitizeSelector,
-} from "../contract";
-import { getRumInstruments } from "./otelMetrics";
-import { exportBrowserLogs, exportBrowserSpans } from "./otlpExport";
+} from "../contract.js";
+import { normalizeExpActive } from "../../experiments.ts";
+import { getRumInstruments } from "./otelMetrics.js";
+import { exportBrowserLogs, exportBrowserSpans } from "./otlpExport.js";
 
+// Strict Mimir cardinality budget (ADR 0002 §3):
+// `exp.variant` is attached ONLY to the 7 key decision metrics:
+// lcpMs, cls, inpMs, ttfbMs, lcpSubpartMs, funnelEventsTotal, errorsTotal.
+// `exp.active` is NEVER attached to any Mimir metric (only Tempo spans & Loki logs).
 const CWV_CONFIG = {
   LCP: {
     instrument: "lcpMs",
+    includeExpVariant: true,
     subpartInstrument: "lcpSubpartMs",
+    includeExpVariantOnSubpart: true,
     subparts: ["ttfb", "resource_load_delay", "resource_load_duration", "element_render_delay"],
     max: 120000,
     logAttribution: true,
   },
   INP: {
     instrument: "inpMs",
+    includeExpVariant: true,
     subpartInstrument: "inpSubpartMs",
+    includeExpVariantOnSubpart: false,
     subparts: ["input_delay", "processing", "presentation"],
     max: 60000,
     logAttribution: true,
   },
-  CLS: { instrument: "cls", max: 10, logAttribution: true },
-  TTFB: { instrument: "ttfbMs", max: 120000, logAttribution: false },
-  FCP: { instrument: "fcpMs", max: 120000, logAttribution: false },
+  CLS: { instrument: "cls", includeExpVariant: true, max: 10, logAttribution: true },
+  TTFB: { instrument: "ttfbMs", includeExpVariant: true, max: 120000, logAttribution: false },
+  FCP: { instrument: "fcpMs", includeExpVariant: false, max: 120000, logAttribution: false },
 };
 
 function handleCwv(item, ctx) {
@@ -49,14 +59,20 @@ function handleCwv(item, ctx) {
     "cwv.metric": item.metric,
     "cwv.rating": rating,
   });
-  ctx.instruments[spec.instrument].record(val, ctx.baseLabels);
+  ctx.instruments[spec.instrument].record(
+    val,
+    spec.includeExpVariant ? ctx.decisionLabels : ctx.baseLabels
+  );
 
   if (spec.subparts && item.subparts) {
     const subInst = ctx.instruments[spec.subpartInstrument];
+    const subpartBaseLabels = spec.includeExpVariantOnSubpart
+      ? ctx.decisionLabels
+      : ctx.baseLabels;
     for (const subpart of spec.subparts) {
       const sv = finiteNumber(item.subparts[subpart], 0, spec.max);
       if (sv !== null) {
-        subInst.record(sv, { ...ctx.baseLabels, subpart });
+        subInst.record(sv, { ...subpartBaseLabels, subpart });
       }
     }
   }
@@ -71,7 +87,7 @@ function handleCwv(item, ctx) {
       traceId: ctx.traceId,
       spanId: ctx.spanId,
       attributes: {
-        ...ctx.baseLabels,
+        ...ctx.telemetryLabels,
         "event.name": "rum.cwv_attribution",
         "cwv.metric": item.metric,
         "cwv.value": val,
@@ -100,13 +116,13 @@ function handleLoaf(item, ctx) {
 
 function handleFunnel(item, ctx) {
   if (!ALLOWED_FUNNEL_EVENTS.has(item.event)) return;
-  ctx.instruments.funnelEventsTotal.add(1, { ...ctx.baseLabels, "funnel.event": item.event });
+  ctx.instruments.funnelEventsTotal.add(1, { ...ctx.decisionLabels, "funnel.event": item.event });
 }
 
 function handleError(item, ctx) {
   const kind = ALLOWED_ERROR_KINDS.has(item.kind) ? item.kind : "js";
   const msg = sanitizeMessage(item.message);
-  ctx.instruments.errorsTotal.add(1, { ...ctx.baseLabels, "error.kind": kind });
+  ctx.instruments.errorsTotal.add(1, { ...ctx.decisionLabels, "error.kind": kind });
   ctx.logs.push({
     timestampMs: ctx.ts,
     severityNumber: 17,
@@ -114,7 +130,12 @@ function handleError(item, ctx) {
     body: `frontend.error kind=${kind} route=${ctx.route} msg=${msg}`,
     traceId: ctx.traceId,
     spanId: ctx.spanId,
-    attributes: { ...ctx.baseLabels, "event.name": "rum.error", "error.kind": kind, "error.message": msg },
+    attributes: {
+      ...ctx.telemetryLabels,
+      "event.name": "rum.error",
+      "error.kind": kind,
+      "error.message": msg,
+    },
   });
 }
 
@@ -134,7 +155,7 @@ function handleClientSpan(item, ctx) {
       endTimeMs: endMs,
       isError: false,
       attributes: {
-        ...ctx.baseLabels,
+        ...ctx.telemetryLabels,
         "url.path": typeof item.path === "string" ? item.path.slice(0, 120) : "/",
       },
     });
@@ -166,6 +187,8 @@ function handleClientSpan(item, ctx) {
     errorMessage: status >= 400 ? `HTTP ${status}` : status === 0 ? "network_error" : "",
     attributes: {
       ...fetchLabels,
+      "exp.variant": ctx.expVariant,
+      "exp.active": ctx.expActive,
       "http.response.status_code": Math.round(status),
       "http.response.body.size": Math.round(bytes),
       "rum.fetch.overlapping": overlapping,
@@ -182,8 +205,19 @@ const ITEM_HANDLERS = {
   client_span: handleClientSpan,
 };
 
-export async function ingestRumBatch(items, trafficType) {
-  const instruments = getRumInstruments();
+export async function ingestRumBatch(items, trafficType, expContext = {}, deps = null) {
+  const instruments = deps?.instruments || getRumInstruments();
+  const exportSpans = deps?.exportBrowserSpans || exportBrowserSpans;
+  const exportLogs = deps?.exportBrowserLogs || exportBrowserLogs;
+  const expActive = normalizeExpActive(
+    expContext && expContext.expActive !== undefined ? expContext.expActive : process.env.EXP_ACTIVE
+  );
+  // Server-authoritative variant from middleware-sanitized x-exp-variant header.
+  // Never let client-supplied item.expVariant override it (protects instant kill-switch
+  // rollback on open tabs and prevents unauthenticated metric poisoning in ab mode).
+  const serverExpVariant = normalizeExpVariant(expContext?.expVariant);
+  const expVariant = expActive === "none" ? "none" : serverExpVariant;
+
   const spans = [];
   const logs = [];
 
@@ -198,6 +232,20 @@ export async function ingestRumBatch(items, trafficType) {
     const spanId = typeof item.spanId === "string" && HEX_16.test(item.spanId) ? item.spanId : "";
     const ts = finiteNumber(item.ts, 1700000000000, Date.now() + 60000) || Date.now();
 
+    const baseLabels = {
+      "route.template": route,
+      "traffic.type": trafficType,
+      "device.class": device,
+    };
+    const decisionLabels = {
+      ...baseLabels,
+      "exp.variant": expVariant,
+    };
+    const telemetryLabels = {
+      ...decisionLabels,
+      "exp.active": expActive,
+    };
+
     handler(item, {
       instruments,
       spans,
@@ -206,15 +254,15 @@ export async function ingestRumBatch(items, trafficType) {
       traceId,
       spanId,
       ts,
-      baseLabels: {
-        "route.template": route,
-        "traffic.type": trafficType,
-        "device.class": device,
-      },
+      expActive,
+      expVariant,
+      baseLabels,
+      decisionLabels,
+      telemetryLabels,
     });
   }
 
   if (spans.length > 0 || logs.length > 0) {
-    await Promise.all([exportBrowserSpans(spans), exportBrowserLogs(logs)]);
+    await Promise.all([exportSpans(spans), exportLogs(logs)]);
   }
 }

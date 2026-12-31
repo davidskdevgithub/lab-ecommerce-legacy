@@ -44,6 +44,7 @@ export function createApp(cfg: SimulatorConfig, deps: AppDependencies = {}) {
       storefront_url: cfg.storefrontUrl,
       api_url: cfg.apiUrl,
       max_browser_concurrency: cfg.maxBrowserConcurrency,
+      default_exp_variant: cfg.defaultExpVariant ?? "none",
       persistence: cfg.dbPath ? "sqlite" : "memory",
       otlp_enabled: Boolean(cfg.otlpEndpoint),
       timestamp: new Date().toISOString(),

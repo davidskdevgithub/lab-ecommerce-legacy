@@ -1,12 +1,14 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/lab-ecommerce-legacy/api/internal/config"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -15,6 +17,51 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
 )
+
+const ExpVariantHeader = "x-exp-variant"
+
+const expVariantContextKey contextKey = "exp_variant"
+
+// ObservabilityConfig controls experiment attribution and feature-flag metadata
+// attached to HTTP telemetry (Mimir metrics vs Tempo spans / Loki logs).
+type ObservabilityConfig struct {
+	ExpActive  string
+	ExpMode    string
+	FFSQLBatch bool
+}
+
+// ExpVariant returns the server-resolved experiment variant stored on ctx ("none" | "control" | "treatment").
+func ExpVariant(ctx context.Context) string {
+	if ctx == nil {
+		return "none"
+	}
+	if val, ok := ctx.Value(expVariantContextKey).(string); ok && val != "" {
+		return val
+	}
+	return "none"
+}
+
+// ResolveExpVariant resolves the authoritative exp.variant label for an API request (ADR 0002 §2-§3):
+//  1. EXP_ACTIVE == "none" -> "none"
+//  2. EXP_MODE == "control" | "treatment" -> EXP_MODE (instant kill-switch / graduation)
+//  3. EXP_MODE == "ab" -> "control" | "treatment" from header, else "none" (closed allowlist)
+func ResolveExpVariant(expActive, expMode, rawHeader string) string {
+	if config.NormalizeExpActive(expActive) == "none" {
+		return "none"
+	}
+	mode := config.NormalizeExpMode(expMode)
+	if mode == "control" || mode == "treatment" {
+		return mode
+	}
+	switch strings.ToLower(strings.TrimSpace(rawHeader)) {
+	case "control":
+		return "control"
+	case "treatment":
+		return "treatment"
+	default:
+		return "none"
+	}
+}
 
 type responseRecorder struct {
 	http.ResponseWriter
@@ -51,6 +98,16 @@ func (rr *responseRecorder) Unwrap() http.ResponseWriter {
 }
 
 func Observability(logger *slog.Logger) func(http.Handler) http.Handler {
+	return ObservabilityWithConfig(logger, ObservabilityConfig{
+		ExpActive: "none",
+		ExpMode:   "control",
+	})
+}
+
+func ObservabilityWithConfig(logger *slog.Logger, obsCfg ObservabilityConfig) func(http.Handler) http.Handler {
+	expActive := config.NormalizeExpActive(obsCfg.ExpActive)
+	expMode := config.NormalizeExpMode(obsCfg.ExpMode)
+
 	tracer := otel.Tracer("ecommerce-api/http")
 	meter := otel.Meter("ecommerce-api/http")
 
@@ -90,11 +147,17 @@ func Observability(logger *slog.Logger) func(http.Handler) http.Handler {
 				trafficType = "synthetic"
 			}
 
+			expVariant := ResolveExpVariant(expActive, expMode, r.Header.Get(ExpVariantHeader))
+			ctx = context.WithValue(ctx, expVariantContextKey, expVariant)
+
 			ctx, span := tracer.Start(ctx, r.Method+" "+r.URL.Path,
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(
 					semconv.HTTPRequestMethodKey.String(r.Method),
 					attribute.String("traffic.type", trafficType),
+					attribute.String("exp.variant", expVariant),
+					attribute.String("exp.active", expActive),
+					attribute.Bool("flags.sql_batch", obsCfg.FFSQLBatch),
 				),
 			)
 			defer span.End()
@@ -121,11 +184,15 @@ func Observability(logger *slog.Logger) func(http.Handler) http.Handler {
 				span.SetStatus(codes.Error, http.StatusText(rec.status))
 			}
 
+			// Strict Mimir cardinality guardrail (ADR 0002 §3):
+			// Only closed-allowlist `exp.variant` is attached to HTTP decision metrics;
+			// `exp.active` and `flags.sql_batch` stay exclusively on Tempo spans and Loki logs.
 			metricAttrs := metric.WithAttributes(
 				semconv.HTTPRequestMethodKey.String(r.Method),
 				semconv.HTTPRoute(route),
 				attribute.Int("http.response.status_code", rec.status),
 				attribute.String("traffic.type", trafficType),
+				attribute.String("exp.variant", expVariant),
 			)
 
 			reqDurationMs.Record(ctx, durationMs, metricAttrs)
@@ -153,6 +220,9 @@ func Observability(logger *slog.Logger) func(http.Handler) http.Handler {
 					slog.Float64("duration_ms", durationMs),
 					slog.Int("response_bytes", rec.bytes),
 					slog.String("traffic_type", trafficType),
+					slog.String("exp_variant", expVariant),
+					slog.String("exp_active", expActive),
+					slog.Bool("ff_sql_batch", obsCfg.FFSQLBatch),
 					slog.String("trace_id", sc.TraceID().String()),
 					slog.String("span_id", sc.SpanID().String()),
 				)

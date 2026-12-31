@@ -85,6 +85,10 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       ],
     };
 
+    const expVariantMode =
+      record.summary && "exp_variant_mode" in record.summary
+        ? record.summary.exp_variant_mode
+        : undefined;
     const endMs = Math.max(Date.now(), traceCtx.startTimeMs + 1);
     const tracePayload = {
       resourceSpans: [
@@ -106,6 +110,7 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
                     "run.id": record.id,
                     "run.mode": record.mode,
                     "run.status": record.status,
+                    "exp.variant_mode": expVariantMode,
                     "traffic.type": "synthetic",
                   }),
                   status: { code: record.status === "failed" ? 2 : 1, message: record.error || "" },
@@ -138,6 +143,7 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
             "device.class": s.device,
             scenario: s.scenario,
             "last.completed_step": lastStep,
+            "exp.variant": iter.exp_variant || "none",
             "traffic.type": "synthetic",
           }),
         });
