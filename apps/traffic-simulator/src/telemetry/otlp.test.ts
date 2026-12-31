@@ -105,7 +105,7 @@ function attrsToRecord(attrs: OtlpDataPoint["attributes"]): Record<string, strin
   return out;
 }
 
-async function emitMetricsFor(expVariantMode: ExpVariantMode): Promise<OtlpMetric[]> {
+async function emitMetricsForSummary(summary: BrowserRunSummary): Promise<OtlpMetric[]> {
   const captured: Array<{ url: string; body: Record<string, unknown> }> = [];
   const originalFetch = globalThis.fetch;
 
@@ -122,7 +122,7 @@ async function emitMetricsFor(expVariantMode: ExpVariantMode): Promise<OtlpMetri
       status: "completed",
       created_at: new Date().toISOString(),
       config: {},
-      summary: buildSummary(expVariantMode),
+      summary,
     };
     await telemetry.recordCompletedRun(record, telemetry.startRunTrace());
   } finally {
@@ -134,6 +134,10 @@ async function emitMetricsFor(expVariantMode: ExpVariantMode): Promise<OtlpMetri
     scopeMetrics: Array<{ metrics: OtlpMetric[] }>;
   }>;
   return resourceMetrics[0]?.scopeMetrics[0]?.metrics ?? [];
+}
+
+async function emitMetricsFor(expVariantMode: ExpVariantMode): Promise<OtlpMetric[]> {
+  return emitMetricsForSummary(buildSummary(expVariantMode));
 }
 
 function gaugeSeries(
@@ -149,7 +153,7 @@ function gaugeSeries(
 }
 
 describe("traffic-simulator OTLP — per-arm (`exp.variant`) browser gauges", () => {
-  it("emits per-arm step gauges for real A/B runs while keeping the aggregate series intact", async () => {
+  it("emits ONLY per-arm step/journey gauges for real A/B runs (no duplicate aggregate series)", async () => {
     const metrics = await emitMetricsFor("ab");
 
     for (const name of [
@@ -161,7 +165,7 @@ describe("traffic-simulator OTLP — per-arm (`exp.variant`) browser gauges", ()
     ]) {
       const series = gaugeSeries(metrics, name);
       const variants = series.map((s) => s.attrs["exp.variant"] ?? "(aggregate)").sort();
-      expect(variants).toEqual(["(aggregate)", "control", "treatment"]);
+      expect(variants).toEqual(["control", "treatment"]);
     }
 
     const inpSeries = gaugeSeries(metrics, "synthetic.browser.step.inp_ms");
@@ -170,12 +174,23 @@ describe("traffic-simulator OTLP — per-arm (`exp.variant`) browser gauges", ()
     );
     expect(byVariant["control"]).toBe(260);
     expect(byVariant["treatment"]).toBe(90);
-    expect(byVariant["(aggregate)"]).toBe(200);
+    expect("(aggregate)" in byVariant).toBe(false);
 
     // `route.template` must survive alongside `exp.variant`.
     for (const series of inpSeries) {
       expect(series.attrs["route.template"]).toBe("pdp");
     }
+  });
+
+  it("enforces the closed allowlist (control|treatment) on by_variant keys in A/B runs", async () => {
+    const summary = buildSummary("ab");
+    (summary.by_variant as Record<string, unknown>)["none"] = summary.by_variant!.control;
+    (summary.by_variant as Record<string, unknown>)["unexpected_arm"] = summary.by_variant!.treatment;
+
+    const metrics = await emitMetricsForSummary(summary);
+    const series = gaugeSeries(metrics, "synthetic.browser.step.inp_ms");
+    const variants = series.map((s) => s.attrs["exp.variant"] ?? "(aggregate)").sort();
+    expect(variants).toEqual(["control", "treatment"]);
   });
 
   it("never attaches exp.variant to simulator counters (avoids double counting on sum())", async () => {

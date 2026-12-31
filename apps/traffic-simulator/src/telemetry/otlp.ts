@@ -207,29 +207,37 @@ export class OtlpSimulatorTelemetry implements TelemetryExporter {
       pushGauge("synthetic.browser.journey.requests", "1", overall.requests_per_journey.p75, attrs);
     };
 
-    // 1) Aggregate series across all arms — unchanged, keeps existing dashboards working.
-    emitJourneyGauges(baseAttrs, s.overall);
-    emitSteps(baseAttrs, s.by_step);
+    const abEntries =
+      s.exp_variant_mode === "ab" && s.by_variant
+        ? Object.entries(s.by_variant).filter(
+            ([variant]) => variant === "control" || variant === "treatment"
+          )
+        : [];
 
+    // 1) Browser gauges:
+    // - In paired A/B runs (`exp_variant_mode="ab"`), emit ONLY per-arm series (`control`/`treatment`)
+    //   so existing unfiltered `avg(...)` dashboard panels average the two arms cleanly instead of
+    //   mixing `(aggregate + control + treatment) / 3`, and to save ~119 active Mimir series.
+    //   Exact pooled aggregates remain persisted in the simulator SQLite `overall`/`by_step` summary.
+    // - In non-A/B modes (`control`, `treatment`, `none`), keep the exact pre-existing aggregate shape.
+    if (abEntries.length > 0) {
+      for (const [variant, vs] of abEntries) {
+        const variantAttrs = { ...baseAttrs, "exp.variant": variant };
+        emitJourneyGauges(variantAttrs, vs.overall);
+        emitSteps(variantAttrs, vs.by_step);
+      }
+    } else {
+      emitJourneyGauges(baseAttrs, s.overall);
+      emitSteps(baseAttrs, s.by_step);
+    }
+
+    // 2) Counters stay aggregate-only across all modes to avoid double-counting `sum(...)`.
+    // Per-arm iteration/error counts live in the simulator SQLite `by_variant` summary.
     const totalErrors =
       s.overall.console_errors_total + s.overall.page_errors_total + s.overall.http_errors_total;
     pushCounter("synthetic.browser.errors_total", totalErrors, { ...baseAttrs, kind: "all" });
     pushCounter("synthetic.browser.iterations_total", s.iterations_succeeded, { ...baseAttrs, outcome: "succeeded" });
     pushCounter("synthetic.browser.iterations_total", s.iterations_failed, { ...baseAttrs, outcome: "failed" });
-
-    // 2) Per-arm series (`exp.variant`) — the A/B comparison axis required by FE-05..FE-07.
-    // Emitted ONLY for real paired A/B runs (`exp_variant_mode="ab"`) so that
-    // control/treatment-only runs keep the exact pre-existing series shape.
-    // Gauges only: counters are intentionally left aggregate-only to avoid
-    // double-counting `sum(...)` across the aggregate and per-arm series. Per-arm
-    // iteration/error counts live in the simulator SQLite `by_variant` summary.
-    if (s.exp_variant_mode === "ab" && s.by_variant) {
-      for (const [variant, vs] of Object.entries(s.by_variant)) {
-        const variantAttrs = { ...baseAttrs, "exp.variant": variant };
-        emitJourneyGauges(variantAttrs, vs.overall);
-        emitSteps(variantAttrs, vs.by_step);
-      }
-    }
   }
 
   private collectApiMetrics(

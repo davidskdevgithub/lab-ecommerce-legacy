@@ -26,7 +26,7 @@ Referencia de consulta para el puente **MCP de Grafana** (cómo instalarlo y reg
 
 | Label | Valores |
 | --- | --- |
-| `service_version` | `v0` |
+| `service_version` | `v0`, `v1-rc`, `v1` |
 | `traffic_type` | `real`, `synthetic` |
 | `route_template` | `checkout`, `home`, `pdp`, `plp`, `search`, `sidecart` |
 | `device_class` | `desktop`, `mobile` |
@@ -49,8 +49,8 @@ El label `exp_variant` es un **conjunto cerrado de 3 valores** (`none` | `contro
 | Fuente | Con `exp_variant` | Sin `exp_variant` |
 | --- | --- | --- |
 | RUM (`rum_*`) | `rum_cwv_lcp_ms_milliseconds`, `rum_cwv_lcp_subpart_ms_milliseconds`, `rum_cwv_inp_ms_milliseconds`, `rum_cwv_cls`, `rum_cwv_ttfb_ms_milliseconds`, `rum_funnel_events_total`, `rum_errors_total`, `rum_long_tasks_total`, `rum_blocking_time_ms_milliseconds` | `rum_cwv_fcp_ms_milliseconds`, `rum_cwv_inp_subpart_ms_milliseconds`, `rum_cwv_samples_total`, `rum_hydration_ms_milliseconds`, `rum_client_fetch_*` |
-| Simulator (`synthetic_browser_*`) | `step_*` y `journey_*` **solo cuando `exp_variant_mode="ab"`** | `iterations_total`, `errors_total` (deliberado: evita doble conteo en `sum()`), y todas las series cuando el modo no es `ab` |
-| API (Go) | `http_server_requests_total` | resto de `http_server_*` |
+| Simulator (`synthetic_browser_*`) | `step_*` y `journey_*` **solo cuando `exp_variant_mode="ab"`** (emite únicamente `control`/`treatment`, sin serie agregada duplicada, para no sesgar `avg(...)` en dashboards ni sumar cardinalidad; el agregado global sigue en SQLite) | `iterations_total`, `errors_total` (deliberado: evita doble conteo en `sum()`), y todas las series cuando el modo no es `ab` |
+| API (Go) | `http_server_requests_total`, `http_server_request_duration_milliseconds_*`, `http_server_response_body_size_bytes_*` | `http_server_rate_limited_total` |
 
 > **`exp_active` nunca va a Mimir.** El nombre del experimento activo solo viaja en spans (Tempo) y logs (Loki). En métricas, el contexto se reconstruye con `exp_variant` + ventana temporal.
 >
