@@ -133,6 +133,15 @@ export function trackFrontendError(kind, message) {
   transport.flush(false);
 }
 
+function releaseInflightEndpoint(spanCtx) {
+  const remaining = (inflightByEndpoint.get(spanCtx.endpoint) || 1) - 1;
+  if (remaining <= 0) {
+    inflightByEndpoint.delete(spanCtx.endpoint);
+  } else {
+    inflightByEndpoint.set(spanCtx.endpoint, remaining);
+  }
+}
+
 export function beginClientFetchSpan(path, method = "GET") {
   const page = ensurePageContext();
   const endpoint = normalizeApiEndpoint(path);
@@ -150,17 +159,20 @@ export function beginClientFetchSpan(path, method = "GET") {
     traceparent: `00-${page.traceId}-${spanId}-01`,
     startMs: Date.now(),
     overlapping: activeCount > 1,
+    finished: false,
   };
 }
 
+export function cancelClientFetchSpan(spanCtx) {
+  if (!spanCtx || spanCtx.finished) return;
+  spanCtx.finished = true;
+  releaseInflightEndpoint(spanCtx);
+}
+
 export function endClientFetchSpan(spanCtx, status, bytes = 0, errorMessage = "") {
-  if (!spanCtx) return;
-  const remaining = (inflightByEndpoint.get(spanCtx.endpoint) || 1) - 1;
-  if (remaining <= 0) {
-    inflightByEndpoint.delete(spanCtx.endpoint);
-  } else {
-    inflightByEndpoint.set(spanCtx.endpoint, remaining);
-  }
+  if (!spanCtx || spanCtx.finished) return;
+  spanCtx.finished = true;
+  releaseInflightEndpoint(spanCtx);
 
   emit({
     type: "client_span",
