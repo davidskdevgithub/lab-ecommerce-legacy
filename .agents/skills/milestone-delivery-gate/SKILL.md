@@ -1,0 +1,89 @@
+---
+name: milestone-delivery-gate
+description: Repeatable execution, deterministic verification (Safety Net), and PR-readiness workflow for lab-ecommerce-legacy milestones (M0, M1, M2, M3). Use when starting, implementing, or validating any roadmap initiative (FE-* / BE-*) before commit or PR.
+---
+
+# Milestone Delivery Gate (`lab-ecommerce-legacy`)
+
+Flujo determinista para ejecutar y verificar entregas incrementales (`M0 → M3`) asegurando que cada cambio respete los **3 Carriles de [ADR 0002](../../../docs/adr/0002-v1-release-and-measurement-strategy.md)**, los invariantes de `AGENTS.md` y el Safety Net de CI antes de llegar a `main` (auto-deploy en Coolify).
+
+## Cuándo usar esta skill
+- Al iniciar la implementación de `M0` (CI Safety Net + `data-testid`) o cualquier iniciativa de `docs/baseline/v0/v1-roadmap.md` (`FE-01`..`FE-10`, `BE-01`..`BE-02`).
+- Antes de declarar lista una rama/PR para commit, review o merge a `main`.
+
+---
+
+## Flujo Obligatorio (6 Etapas)
+
+### Etapa 1 — Clasificación de Carril, Plan por Checkpoints y Pre-requisitos
+Antes de escribir código, confirmar y declarar:
+1. **IDs de Roadmap y Milestone:** ej. `M0`, `M1 (FE-01)`, `M2 (BE-02)`, `M2 (FE-04)`.
+2. **Carril (ADR 0002):**
+   - **Pre-req (`M0`):** infraestructura de tests, `tsconfig.json`, suite `e2e/` y contrato `data-testid`.
+   - **Carril A (Direct Fix):** bugs bloqueantes, crashes o drift monetario.
+   - **Carril B (*Expand & Contract*):** refactors SQL/API detrás de env var kill-switch (`FF_SQL_BATCH`) + **test de paridad JSON 1:1**. Confirmar regla **Backend despliega primero**.
+   - **Carril C (A/B 50/50):** verificar que existe la ficha pre-registrada en `docs/experiments/NNN-*.md` (desde `docs/experiments/TEMPLATE.md`), que `EXP_ACTIVE` no se superpone con otro experimento y que el código nuevo soporta *dark launch* (`EXP_MODE=control`).
+3. **Plan por Checkpoints (para milestones multi-servicio):** dividir el trabajo en checkpoints secuenciales y verificables (archivos a tocar + comando de verificación + criterio de salida), revisando el diff real al cierre de cada checkpoint antes de avanzar al siguiente.
+4. **Aislamiento de workspace:** verificar `git status -s` para no tocar ni mezclar archivos untracked ajenos al milestone.
+
+### Etapa 2 — Verificación de Invariantes (Checklist de Código)
+Revisar los diffs contra estos guardrails antes de correr tests:
+- [ ] **Selectores `traffic-simulator`:** ningún selector de `apps/traffic-simulator/src/runners/browser/scenarios.ts` se rompe; componentes nuevos/modificados exponen `data-testid` estables tanto en `control` como en `treatment`.
+- [ ] **Cardinalidad Mimir (`< 10,000` series):** no se agregaron labels de alta cardinalidad a métricas; `exp_variant` usa solo `{"none", "control", "treatment"}`; `APP_VERSION` solo usa `v0 | v1-rc | v1`.
+- [ ] **Integridad de benchmarks:** `SIMULATED_LATENCY_MS` intacto; `docs/baseline/v0/*` sin modificaciones.
+- [ ] **Frontend & WCAG 2.2 AA (ADR 0003):** archivos nuevos/reescritos en `apps/storefront` están en `.ts`/`.tsx`, usan CSS Modules + tokens semánticos (0 hex inline), controles nativos o `@radix-ui/react-dialog`, `alt` y `<label>`/`aria-label`.
+- [ ] **Backend & Datos (ADR 0004):** CORS incluye `x-exp-variant` cuando aplica; respuestas cacheables llevan `Vary: Accept-Encoding, x-exp-variant`; `/api/cart*`, `/api/checkout` e `/inventory` llevan `Cache-Control: no-store`.
+
+### Etapa 3 — Ejecución del Safety Net Determinista
+Correr **todos** los checks aplicables a los servicios tocados (y la suite completa antes de cerrar el milestone). Si alguno falla, corregir todos los errores y re-ejecutar:
+
+```bash
+# 1. Go API (unit + parity + race detector)
+# Nota local macOS con GOTOOLCHAIN=auto: para sumar -cover anteponer PATH="$(go env GOROOT)/bin:$PATH"
+cd apps/api && go test -count=1 -race ./...
+
+# 2. Storefront (unit tests + TypeScript + Next build)
+# Nota M1+: verificar que package.json "test" incluya los nuevos *.test.ts (en M0 solo corre src/lib/rum/*.test.mjs)
+pnpm --filter storefront typecheck
+pnpm --filter storefront test
+pnpm --filter storefront build
+
+# 3. Traffic Simulator (validation + SQLite store + typecheck)
+# Si `bun` no está en el PATH local, ejecutar dentro de la imagen Docker del simulador montando `src/` y `tsconfig.json`.
+cd apps/traffic-simulator && bun test && ./node_modules/.bin/tsc --noEmit
+
+# 4. Docker Compose (validar Coolify + build + E2E Playwright contra stack local)
+docker compose -f docker-compose.yml config -q
+docker compose -f docker-compose.yml build
+docker compose up -d --no-build postgres api storefront
+# Usar http://localhost:3000 (coincide con CORS_ALLOWED_ORIGIN) y no 127.0.0.1:3000
+BASE_URL=http://localhost:3000 API_URL=http://localhost:8080 pnpm test:e2e
+docker compose down -v --remove-orphans
+```
+
+Reglas de promoción de gates E2E:
+- `e2e/smoke.desktop.spec.ts`: **bloqueante desde M0**.
+- `e2e/smoke.mobile.spec.ts` (`390px`): promover a bloqueante con `ENFORCE_MOBILE_SMOKE=1` en el PR de **`FE-01`**.
+- `e2e/a11y.wcag.spec.ts` (`axe-core` WCAG 2.2 AA): promover a bloqueante con `ENFORCE_A11Y_GATE=1` en el PR de **`FE-08`** (complementado con test matemático de contraste y pruebas explícitas de teclado/roles ARIA, ya que `axe-core` no detecta `<div>` clickeables ni falta de focus trap).
+- Si se modifican `data-testid` o `scenarios.ts`, validar además una corrida real del `traffic-simulator` (`POST /api/runs`) y verificar que la imagen Docker de `storefront` siga libre de Playwright/`axe-core`.
+
+### Etapa 4 — Validación de Rollback y Limpieza de Diff
+1. Revisar `git status -s` y `git diff --stat`: asegurar que solo se modificaron archivos del alcance del milestone.
+2. Confirmar el procedimiento exacto de rollback:
+   - Carril A → `git revert <sha>` → push a `main`.
+   - Carril B → `FF_SQL_BATCH=false` en Coolify + restart `api` (~15s).
+   - Carril C → `EXP_MODE=control` y `DEFAULT_EXP_VARIANT=none` en Coolify + restart (~15–20s).
+3. Si el usuario pidió no commitear ni abrir PR todavía, detenerse con el árbol limpio y verificado.
+
+### Etapa 5 — Reporte de Evidencia para PR / Review
+Presentar siempre un resumen estructurado con:
+- **Milestone / IDs / Carril** (A, B, C o M0).
+- **Cambios clave** con links a archivos modificados.
+- **Matriz de verificación** (resultado real de cada comando ejecutado; nunca reportar un check como pasado sin haberlo corrido).
+- **Plan de verificación post-deploy** (referenciando `docs/runbooks/ab-testing-and-release-playbook.md` y, si aplica, la ficha en `docs/experiments/`).
+- **Plan de rollback** y (si es Carril B/C) recordatorio del futuro **PR de Contract/Cleanup**.
+
+### Etapa 6 — Retrospectiva Post-Milestone (Skill & Harness Feedback Loop)
+Al cerrar el milestone (antes de pasar al siguiente):
+1. Revisar explícitamente qué **desvíos, trampas de entorno o supuestos incorrectos** aparecieron durante la ejecución (ej. gotchas de toolchain, CORS, globs de tests, límites de herramientas como `axe-core`).
+2. Capturar los aprendizajes duraderos actualizando `AGENTS.md`, esta skill (`.agents/skills/milestone-delivery-gate/SKILL.md`) o el ADR afectado para que el siguiente milestone arranque con menos fricción y guardrails más precisos.

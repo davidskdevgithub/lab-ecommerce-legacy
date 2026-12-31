@@ -26,11 +26,15 @@ export default function PromoBanner() {
   if (!banner) return null;
 
   return (
-    <div className="promo-top-bar">
+    <div className="promo-top-bar" data-testid="promo-top-bar">
       <strong>{banner.title}</strong>
       {banner.promo_code ? <span> — Code: {banner.promo_code}</span> : null}
       {/* Deliberate WCAG violation: clickable span instead of link/button */}
-      <span className="promo-cta" onClick={() => router.push(banner.cta_href || "/shop")}>
+      <span
+        className="promo-cta"
+        data-testid="promo-top-bar-cta"
+        onClick={() => router.push(banner.cta_href || "/shop")}
+      >
         {banner.cta_text || "Shop now"}
       </span>
     </div>

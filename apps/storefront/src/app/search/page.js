@@ -93,6 +93,7 @@ function SearchInner() {
         <input
           type="text"
           className="search-page-input"
+          data-testid="search-input"
           placeholder="Search by coffee name (e.g. Ethiopia, Espresso, Grinder)..."
           value={query}
           onChange={handleChange}
@@ -109,6 +110,7 @@ function SearchInner() {
 
       {query.trim() && !loading && results.length === 0 ? (
         <div
+          data-testid="search-empty-state"
           style={{
             background: "#fdfcfa",
             border: "1px solid #e6dfd6",

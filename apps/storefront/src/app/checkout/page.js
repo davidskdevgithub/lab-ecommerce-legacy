@@ -124,7 +124,11 @@ export default function CheckoutPage() {
   if (order) {
     return (
       <div className="page-container">
-        <div className="checkout-card" style={{ maxWidth: "680px", margin: "0 auto" }}>
+        <div
+          className="checkout-card"
+          data-testid="checkout-order-confirmation"
+          style={{ maxWidth: "680px", margin: "0 auto" }}
+        >
           <div className="product-meta-muted">ORDER CONFIRMED</div>
           <h1
             style={{
@@ -137,7 +141,7 @@ export default function CheckoutPage() {
             Thank you, {order.customer_name}
           </h1>
           <p style={{ fontSize: "15px", color: "#4a4038", marginBottom: "20px" }}>
-            Order <strong>{order.order_number}</strong> has been queued for our next roast batch.
+            Order <strong data-testid="checkout-order-number">{order.order_number}</strong> has been queued for our next roast batch.
             A receipt was prepared for <strong>{order.customer_email}</strong>.
           </p>
 
@@ -201,7 +205,11 @@ export default function CheckoutPage() {
       </h1>
 
       {items.length === 0 ? (
-        <div className="checkout-card" style={{ textAlign: "center", padding: "48px 24px" }}>
+        <div
+          className="checkout-card"
+          data-testid="checkout-empty-state"
+          style={{ textAlign: "center", padding: "48px 24px" }}
+        >
           <p style={{ marginBottom: "16px", color: "#7a6f67" }}>Your bag is currently empty.</p>
           <div className="btn-primary" onClick={() => router.push("/shop")}>
             Browse Coffees
@@ -218,6 +226,7 @@ export default function CheckoutPage() {
               <input
                 type="email"
                 className="legacy-input full"
+                data-testid="checkout-email"
                 placeholder="Email address *"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
@@ -226,6 +235,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input full"
+                data-testid="checkout-name"
                 placeholder="Full name *"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
@@ -234,6 +244,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input full"
+                data-testid="checkout-address-line1"
                 placeholder="Street address *"
                 value={line1}
                 onChange={(e) => setLine1(e.target.value)}
@@ -242,6 +253,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input full"
+                data-testid="checkout-address-line2"
                 placeholder="Apartment, suite, etc. (optional)"
                 value={line2}
                 onChange={(e) => setLine2(e.target.value)}
@@ -249,6 +261,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input"
+                data-testid="checkout-city"
                 placeholder="City *"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
@@ -257,6 +270,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input"
+                data-testid="checkout-state"
                 placeholder="State / Region"
                 value={state}
                 onChange={(e) => setState(e.target.value)}
@@ -264,6 +278,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input"
+                data-testid="checkout-postal-code"
                 placeholder="Postal code"
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
@@ -271,6 +286,7 @@ export default function CheckoutPage() {
               <input
                 type="text"
                 className="legacy-input"
+                data-testid="checkout-promo-code"
                 placeholder="Promo code (optional)"
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value)}
@@ -282,12 +298,14 @@ export default function CheckoutPage() {
               <div className="variant-pills">
                 <div
                   className={"variant-pill " + (shippingMethod === "standard" ? "selected" : "")}
+                  data-testid="checkout-shipping-standard"
                   onClick={() => setShippingMethod("standard")}
                 >
                   Standard (3–5 days) — {totals.subtotal >= 5000 ? "Free" : "$6.95"}
                 </div>
                 <div
                   className={"variant-pill " + (shippingMethod === "express" ? "selected" : "")}
+                  data-testid="checkout-shipping-express"
                   onClick={() => setShippingMethod("express")}
                 >
                   Express (1–2 days) — $14.95
@@ -313,6 +331,7 @@ export default function CheckoutPage() {
             <button
               type="submit"
               className="btn-primary"
+              data-testid="checkout-submit"
               disabled={submitting}
               style={{ width: "100%", marginTop: "22px" }}
             >

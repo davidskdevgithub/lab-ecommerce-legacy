@@ -28,7 +28,12 @@ export default function ProductCard({ product }) {
 
   return (
     /* Deliberate WCAG violation: clickable div without role/tabIndex/keyboard support */
-    <div className="product-card" onClick={() => router.push("/products/" + product.slug)}>
+    <div
+      className="product-card"
+      data-testid="product-card"
+      data-product-slug={product.slug}
+      onClick={() => router.push("/products/" + product.slug)}
+    >
       <div className="product-card-img-wrap">
         {/* Deliberate WCAG & CLS violation: raw img missing alt, width, height */}
         <img src={product.image_url} />
@@ -40,7 +45,7 @@ export default function ProductCard({ product }) {
             ? " · " + product.roast_level + " roast"
             : ""}
         </div>
-        <div className="product-card-name">{product.name}</div>
+        <div className="product-card-name" data-testid="product-card-name">{product.name}</div>
         {notes.length > 0 ? (
           <div className="product-notes-line">{notes.join(" / ")}</div>
         ) : (
@@ -56,7 +61,7 @@ export default function ProductCard({ product }) {
             ) : null}
           </div>
           {/* Deliberate WCAG violation: clickable div acting as button */}
-          <div className="quick-add-div" onClick={handleQuickAdd}>
+          <div className="quick-add-div" data-testid="product-card-quick-add" onClick={handleQuickAdd}>
             + Add
           </div>
         </div>

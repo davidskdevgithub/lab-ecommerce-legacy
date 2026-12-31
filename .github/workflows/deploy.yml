@@ -11,12 +11,92 @@ on:
 
 concurrency:
   group: deploy-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
-  docker-build-check:
-    name: Validate Compose & Build Images
+  api-tests:
+    name: Go API Tests (race)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+
+      - name: Run Go unit & race tests
+        working-directory: apps/api
+        run: go test -race -v -cover ./...
+
+  storefront-checks:
+    name: Storefront Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: pnpm install --frozen-lockfile
+
+      - name: Storefront unit tests
+        run: pnpm --filter storefront test
+
+      - name: Storefront production build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8080
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm --filter storefront build
+
+      # Run after build so Next.js-generated next-env.d.ts and .next/types are present for .ts/.tsx files
+      - name: Storefront typecheck
+        run: pnpm --filter storefront typecheck
+
+  simulator-tests:
+    name: Traffic Simulator Tests & Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install simulator dependencies
+        working-directory: apps/traffic-simulator
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: bun install
+
+      - name: Run simulator unit tests and typecheck
+        working-directory: apps/traffic-simulator
+        run: |
+          bun test
+          ./node_modules/.bin/tsc --noEmit
+
+  docker-build-and-e2e:
+    name: Validate Compose, Build Images & E2E Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,15 +104,116 @@ jobs:
       - name: Prepare environment file
         run: cp .env.example .env
 
-      - name: Validate docker-compose.yml
-        run: docker compose -f docker-compose.yml config -q
+      - name: Validate docker-compose configs (Coolify + local override)
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose config -q
 
       - name: Build Docker images
         run: docker compose -f docker-compose.yml build
 
+      - name: Start stack for E2E smoke (postgres, api, storefront)
+        run: docker compose up -d --no-build postgres api storefront
+
+      - name: Wait for API and Storefront healthchecks
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && \
+               curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              echo "API and Storefront healthy on attempt $i"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timed out waiting for services; dumping logs:"
+          docker compose logs --tail=100 postgres api storefront
+          exit 1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install E2E dependencies and Chromium
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Run Desktop E2E Smoke (blocking gate)
+        env:
+          BASE_URL: http://localhost:3000
+          API_URL: http://localhost:8080
+          SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
+          PLAYWRIGHT_HTML_REPORT: playwright-report/desktop
+        run: pnpm exec playwright test e2e/smoke.desktop.spec.ts --output=test-results/desktop
+
+      # Diagnostic in M0 (non-blocking until FE-01 sets ENFORCE_MOBILE_SMOKE=1 and FE-08 sets ENFORCE_A11Y_GATE=1)
+      - name: Run Mobile 390px & WCAG 2.2 AA Baseline Scans (diagnostic in M0)
+        continue-on-error: true
+        env:
+          BASE_URL: http://localhost:3000
+          API_URL: http://localhost:8080
+          SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
+          PLAYWRIGHT_HTML_REPORT: playwright-report/diagnostic
+        run: pnpm exec playwright test e2e/smoke.mobile.spec.ts e2e/a11y.wcag.spec.ts --output=test-results/diagnostic
+
+      - name: Publish E2E & Baseline Summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const lines = ["### M0 E2E & Baseline Summary", ""];
+            if (fs.existsSync("test-results/mobile-smoke-summary.json")) {
+              const m = JSON.parse(fs.readFileSync("test-results/mobile-smoke-summary.json", "utf8"));
+              lines.push("#### Mobile 390px Smoke (`" + m.mode + "`)");
+              lines.push("- Home overflow: `" + (m.home?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.home?.scrollWidth ?? "n/a") + "`)");
+              lines.push("- PDP overflow: `" + (m.pdp?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.pdp?.scrollWidth ?? "n/a") + "`)");
+              lines.push("- PDP 500g click without force: `" + m.variantClickOk + "`" + (m.variantClickError ? " (" + m.variantClickError + ")" : ""));
+              lines.push("");
+            }
+            if (fs.existsSync("test-results/a11y-summary.json")) {
+              const a = JSON.parse(fs.readFileSync("test-results/a11y-summary.json", "utf8"));
+              lines.push("#### WCAG 2.2 AA axe-core Scan (`" + a.mode + "` — total rule violations: `" + a.totalViolations + "`)");
+              lines.push("| Surface | Violations | Critical | Serious | Rules |");
+              lines.push("| --- | :---: | :---: | :---: | --- |");
+              for (const s of a.surfaces || []) {
+                lines.push("| `" + s.surface + "` | " + s.totalViolations + " | " + (s.byImpact?.critical ?? 0) + " | " + (s.byImpact?.serious ?? 0) + " | " + ((s.ruleIds || []).join(", ") || "none") + " |");
+              }
+              lines.push("");
+            }
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            }
+            console.log(lines.join("\n"));
+          '
+
+      - name: Upload Playwright reports & failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports-${{ github.run_id }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Teardown Compose stack
+        if: always()
+        run: docker compose down -v --remove-orphans
+
   deploy-coolify:
     name: Trigger Coolify Deploy
-    needs: docker-build-check
+    timeout-minutes: 5
+    needs:
+      - api-tests
+      - storefront-checks
+      - simulator-tests
+      - docker-build-and-e2e
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:

@@ -99,13 +99,14 @@ export default function Sidecart() {
   return (
     <>
       <div className="sidecart-backdrop" onClick={closeCart} />
-      <div className="sidecart-drawer">
+      <div className="sidecart-drawer" data-testid="sidecart-drawer">
         <div className="sidecart-head">
           <div style={{ fontFamily: "Cormorant Garamond, Georgia, serif", fontSize: "24px" }}>
             Your Bag ({cart.item_count || 0})
           </div>
           {/* Deliberate WCAG violation: clickable div with symbol only, no aria-label */}
           <div
+            data-testid="sidecart-close"
             style={{ fontSize: "22px", cursor: "pointer", padding: "2px 8px" }}
             onClick={closeCart}
           >
@@ -148,13 +149,14 @@ export default function Sidecart() {
             </div>
           ) : (
             items.map((item) => (
-              <div key={item.id} className="sidecart-item">
+              <div key={item.id} className="sidecart-item" data-testid="sidecart-item">
                 {/* Missing alt attribute */}
                 <img src={item.image_url} />
                 <div style={{ flex: 1 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
                     <div style={{ fontWeight: 500, fontSize: "14px" }}>{item.product_name}</div>
                     <div
+                      data-testid="sidecart-item-remove"
                       style={{ cursor: "pointer", color: "#a59b90", fontSize: "14px" }}
                       onClick={() => removeItem(item.id).catch(() => {})}
                     >
@@ -232,12 +234,18 @@ export default function Sidecart() {
               <input
                 type="text"
                 className="legacy-input"
+                data-testid="sidecart-promo-input"
                 placeholder="Promo code (FIRST10, ROAST15, FREESHIP)"
                 value={promoInput}
                 onChange={(e) => setPromoInput(e.target.value)}
                 style={{ padding: "8px 10px", fontSize: "12px" }}
               />
-              <button type="submit" className="btn-outline" disabled={loading}>
+              <button
+                type="submit"
+                className="btn-outline"
+                data-testid="sidecart-promo-apply"
+                disabled={loading}
+              >
                 Apply
               </button>
             </form>
@@ -278,6 +286,7 @@ export default function Sidecart() {
 
             <div
               className="btn-primary"
+              data-testid="sidecart-checkout-cta"
               style={{ width: "100%", textAlign: "center", marginTop: "14px" }}
               onClick={() => {
                 closeCart();

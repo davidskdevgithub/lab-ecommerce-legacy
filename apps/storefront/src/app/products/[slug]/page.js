@@ -263,6 +263,7 @@ export default function ProductDetailPage({ params }) {
                     <div
                       key={w}
                       className={"variant-pill " + (selectedWeight === w ? "selected" : "")}
+                      data-testid={"pdp-weight-option-" + w}
                       onClick={() => selectWeight(w)}
                     >
                       {w >= 1000 ? "1kg" : w + "g"}
@@ -278,6 +279,7 @@ export default function ProductDetailPage({ params }) {
                     <div
                       key={g}
                       className={"variant-pill " + (selectedGrind === g ? "selected" : "")}
+                      data-testid={"pdp-grind-option-" + g}
                       onClick={() => selectGrind(g)}
                     >
                       {GRIND_LABELS[g] || g}
@@ -294,6 +296,7 @@ export default function ProductDetailPage({ params }) {
                   <div
                     key={v.id}
                     className={"variant-pill " + (selectedVariant && selectedVariant.id === v.id ? "selected" : "")}
+                    data-testid={"pdp-variant-option-" + v.id}
                     onClick={() => selectDirectVariant(v)}
                   >
                     {v.label}
@@ -308,6 +311,7 @@ export default function ProductDetailPage({ params }) {
             <div className="purchase-box">
               <div
                 className={"purchase-option " + (purchaseType === "one_time" ? "active" : "")}
+                data-testid="pdp-purchase-option-one_time"
                 onClick={() => selectPurchaseType("one_time")}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 500 }}>
@@ -320,6 +324,7 @@ export default function ProductDetailPage({ params }) {
 
               <div
                 className={"purchase-option " + (purchaseType === "subscription" ? "active" : "")}
+                data-testid="pdp-purchase-option-subscription"
                 onClick={() => selectPurchaseType("subscription")}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 500 }}>
@@ -342,6 +347,7 @@ export default function ProductDetailPage({ params }) {
                         <div
                           key={wks}
                           className={"variant-pill " + (intervalWeeks === wks ? "selected" : "")}
+                          data-testid={"pdp-interval-option-" + wks}
                           onClick={(e) => {
                             e.stopPropagation();
                             setIntervalWeeks(wks);
@@ -359,7 +365,7 @@ export default function ProductDetailPage({ params }) {
 
           {/* Dynamic inventory strip (pops in late after step 3 -> CLS) */}
           {liveStock ? (
-            <div className="inventory-strip">
+            <div className="inventory-strip" data-testid="pdp-inventory-strip">
               Warehouse status: <strong>{liveStock.status.replace("_", " ")}</strong> ({liveStock.stock_quantity} units available · SKU {liveStock.sku})
             </div>
           ) : null}
@@ -378,6 +384,7 @@ export default function ProductDetailPage({ params }) {
 
             <div
               className="btn-primary"
+              data-testid="pdp-add-to-cart"
               style={{ flex: 1, textAlign: "center" }}
               onClick={handleAddToCart}
             >
@@ -433,7 +440,7 @@ export default function ProductDetailPage({ params }) {
 
       {/* Reviews section (Waterfall Step 4, no reserved height -> CLS) */}
       {reviewsData && (reviewsData.reviews || []).length > 0 ? (
-        <section className="section-block">
+        <section className="section-block" data-testid="pdp-reviews-section">
           <div className="section-heading-row">
             <h4 className="section-title-fake">
               Customer Reviews ({reviewsData.review_count})
@@ -444,7 +451,7 @@ export default function ProductDetailPage({ params }) {
           </div>
           <div className="reviews-list">
             {reviewsData.reviews.map((rev) => (
-              <div key={rev.id} className="review-card">
+              <div key={rev.id} className="review-card" data-testid="pdp-review-card">
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                   <strong>{rev.title}</strong>
                   <span>{"★".repeat(rev.rating)}</span>
@@ -461,7 +468,7 @@ export default function ProductDetailPage({ params }) {
 
       {/* Recommendations section (Waterfall Step 5, no reserved height -> CLS) */}
       {recommendations.length > 0 ? (
-        <section className="section-block">
+        <section className="section-block" data-testid="pdp-recommendations-section">
           <div className="section-heading-row">
             <div className="section-title-fake">Pair With These Roasts</div>
           </div>

@@ -35,7 +35,7 @@ export default function DynamicHomeSections() {
   return (
     <>
       {inlineBanner ? (
-        <div className="dynamic-roast-banner">
+        <div className="dynamic-roast-banner" data-testid="dynamic-roast-banner">
           <div>
             <div className="product-meta-muted" style={{ marginBottom: "6px" }}>
               RECURRING DELIVERY
