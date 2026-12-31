@@ -4,7 +4,7 @@ import { attachSyntheticRouting, trackUnexpectedHttp5xx } from "./helpers";
 test.describe("Desktop E2E Smoke — happy-path (blocking gate)", () => {
   test.use({ viewport: { width: 1366, height: 860 } });
 
-  test("completes home -> plp -> search -> pdp -> sidecart -> checkout via data-testid contract", async ({
+  test("completes home -> plp -> search -> pdp -> sidecart -> checkout via data-testid contract with exact pricing parity", async ({
     context,
     page,
   }) => {
@@ -58,14 +58,30 @@ test.describe("Desktop E2E Smoke — happy-path (blocking gate)", () => {
     await page.getByTestId("sidecart-checkout-cta").click();
     await page.waitForURL("**/checkout");
 
-    // 6. Checkout submission + order confirmation
+    // Capture authoritative UI estimated total before submission
+    const summaryTotalText = await page.getByTestId("checkout-summary-total").innerText();
+    const uiTotalMatch = summaryTotalText.match(/\$\d+\.\d{2}/);
+    expect(uiTotalMatch, `Could not parse checkout summary total from: ${summaryTotalText}`).toBeTruthy();
+
+    // 6. Checkout submission + order confirmation + parity check
     await page.getByTestId("checkout-email").fill("e2e-smoke@example.com");
     await page.getByTestId("checkout-name").fill("E2E Smoke Runner");
     await page.getByTestId("checkout-address-line1").fill("742 Specialty Roastery Way");
     await page.getByTestId("checkout-city").fill("Portland");
     await page.getByTestId("checkout-state").fill("OR");
     await page.getByTestId("checkout-postal-code").fill("97205");
+
+    const checkoutRespPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/checkout") && res.request().method() === "POST"
+    );
     await page.getByTestId("checkout-submit").click();
+    const checkoutResp = await checkoutRespPromise;
+    expect(checkoutResp.status()).toBe(201);
+    const checkoutJson = (await checkoutResp.json()) as {
+      order: { pricing: { total_cents: number } };
+    };
+    const expectedTotal = "$" + (checkoutJson.order.pricing.total_cents / 100).toFixed(2);
+    expect(uiTotalMatch![0]).toBe(expectedTotal);
 
     await expect(page.getByTestId("checkout-order-confirmation")).toBeVisible();
     await expect(page.getByTestId("checkout-order-number")).toHaveText(/^RC-\d{8}-\d{4}$/);
