@@ -44,7 +44,7 @@ services:
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
       SIMULATED_LATENCY_MS: ${SIMULATED_LATENCY_MS:-80}
       RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}
       APP_VERSION: ${APP_VERSION:-v0}
       DEPLOY_ENV: ${DEPLOY_ENV:-production}
     depends_on:
@@ -74,7 +74,7 @@ services:
       INTERNAL_API_URL: http://api:8080
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}
       APP_VERSION: ${APP_VERSION:-v0}
       DEPLOY_ENV: ${DEPLOY_ENV:-production}
     depends_on:
@@ -103,7 +103,7 @@ services:
       SYNTHETIC_TRAFFIC_KEY: ${SYNTHETIC_TRAFFIC_KEY:-dev-synthetic-key-change-me}
       SIMULATOR_MAX_CONCURRENCY: ${SIMULATOR_MAX_CONCURRENCY:-1}
       SIMULATOR_DB_PATH: /data/simulator.db
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://otel-collector:4318}
       APP_VERSION: ${APP_VERSION:-v0}
       DEPLOY_ENV: ${DEPLOY_ENV:-production}
     volumes:
