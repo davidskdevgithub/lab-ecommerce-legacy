@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import "./globals.css";
@@ -14,18 +14,22 @@ import { shouldRenderCwvV1Treatment } from "../lib/cwvExperiment";
 import { EXP_VARIANT_HEADER, normalizeExpVariant } from "../lib/experiments";
 import layoutStyles from "./layout.module.css";
 
-const cormorant = Cormorant_Garamond({
-  weight: ["400", "500", "600"],
-  subsets: ["latin"],
+const cormorant = localFont({
+  src: "./fonts/cormorant-garamond-latin.woff2",
+  weight: "400 600",
+  style: "normal",
   display: "swap",
   variable: "--font-cormorant",
+  fallback: ["Georgia", "serif"],
 });
 
-const inter = Inter({
-  weight: ["400", "500", "600"],
-  subsets: ["latin"],
+const inter = localFont({
+  src: "./fonts/inter-latin.woff2",
+  weight: "400 600",
+  style: "normal",
   display: "swap",
   variable: "--font-inter",
+  fallback: ["-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
 });
 
 export const metadata: Metadata = {

@@ -26,7 +26,7 @@
 
 ## 2. Hipótesis Pre-registrada
 
-> **Si** aplicamos el bundle de Core Web Vitals (`FE-05`, `FE-06`, `FE-07`) en el brazo **`treatment`** de `EXP_ACTIVE=cwv_v1` —reemplazando `<img>` crudos por `next/image` (WebP/AVIF vía `sharp`, `priority`, `sizes` y `aspect-ratio` explícito), migrando Google Fonts a `next/font/google`, renderizando `PromoBanner` y `DynamicHomeSections` en SSR, paralelizando los fetches SSR con `Promise.all` + `revalidate: 60` + `?view=card`, y eliminando el trabajo síncrono bloqueante de `legacySlowWork` (con `useTransition` en interacciones de catálogo/búsqueda)—, **entonces**:
+> **Si** aplicamos el bundle de Core Web Vitals (`FE-05`, `FE-06`, `FE-07`) en el brazo **`treatment`** de `EXP_ACTIVE=cwv_v1` —reemplazando `<img>` crudos por `next/image` (WebP/AVIF vía `sharp`, `priority`, `sizes` y `aspect-ratio` explícito), migrando Google Fonts a `next/font/local` auto-alojadas, renderizando `PromoBanner` y `DynamicHomeSections` en SSR, paralelizando los fetches SSR con `Promise.all` + `revalidate: 60` + `?view=card`, y eliminando el trabajo síncrono bloqueante de `legacySlowWork` (con `useTransition` en interacciones de catálogo/búsqueda)—, **entonces**:
 > 1. **Home LCP p75** mejorará de **`5,580 ms`** (desktop) / **`5,552 ms`** (mobile) a **`≤ 1,800 ms`**;
 > 2. **Journey transfer bytes p75** bajará de **`6.51 MB`** (`6,513,914 bytes`, `121` reqs) a **`≤ 1.50 MB`**;
 > 3. **CLS p75** caerá a **`≤ 0.05`** en el `100%` de las rutas (`home`, `plp`, `search`, `pdp`, partiendo de `search 0.6608` desktop / `0.3589` mobile y `pdp 0.2071`); y
@@ -47,7 +47,7 @@
   - En PDP durante `cwv_v1`, `control` mantiene `legacySlowWork` + `<img>` crudo.
 - **`treatment`:**
   - Imágenes optimizadas con `next/image` (WebP/AVIF vía `sharp`), `priority` en el hero, `sizes` y `aspect-ratio` explícito.
-  - Fuentes cargadas con `next/font/google` (`display: "swap"`, sin stylesheet bloqueante).
+  - Fuentes cargadas con `next/font/local` (archivos `.woff2` variables SIL OFL auto-alojados en `apps/storefront/src/app/fonts/`, `display: "swap"`, sin stylesheet bloqueante ni dependencia de red en build time).
   - `PromoBanner` renderizado en SSR (cero inyección tardía sobre el header) y `DynamicHomeSections` en SSR (cero refetch redundante en cliente).
   - Fetches SSR en paralelo con `Promise.all` + `next: { revalidate: 60 }` + proyección `?view=card` (`BE-02`).
   - Cero `legacySlowWork` (eliminación de bucles síncronos/deep clones) + `useTransition` en interacciones de filtrado/ordenamiento/búsqueda.
@@ -84,7 +84,7 @@ Todos los valores baseline `v0` provienen directamente de [`docs/baseline/v0/sna
 ### Confounders controlados en este experimento
 - [x] **`SIMULATED_LATENCY_MS=80` constante en ambos brazos (`control` y `treatment`):** no se desactiva ni reduce la latencia simulada del backend.
 - [x] **Jitter inverso de `/api/search` intacto:** se conserva sin cambios (su evaluación corresponde a `BE-03` en M4).
-- [x] **Efecto global de `next.config.mjs` y fuentes build-time documentados:** `compress: true` e `images.unoptimized: false` son globales; además `next/font/google` descarga y auto-aloja las fuentes (`Cormorant_Garamond`, `Inter`) en tiempo de build (`next build` requiere conectividad a Google Fonts en build time, con 0 peticiones a `fonts.googleapis.com` en runtime en `treatment`). La diferencia `control` vs. `treatment` mide de forma limpia el impacto de `next/image`, `next/font/google`, SSR de `PromoBanner`/`DynamicHomeSections`, paralelización/caching SSR (`Promise.all` + `?view=card`) y eliminación de `legacySlowWork` + `useTransition`, mientras que la mejora global acumulada respecto a `v0` se audita contra `docs/baseline/v0/snapshot.json`.
+- [x] **Efecto global de `next.config.mjs` y fuentes auto-alojadas documentados:** `compress: true` e `images.unoptimized: false` son globales; además `treatment` utiliza `next/font/local` (archivos `.woff2` SIL OFL versionados en `apps/storefront/src/app/fonts/`), eliminando tanto el bug intermitente del loader `next/font/google` en Next.js 15.5.31 en CI como cualquier dependencia de red hacia Google Fonts en build/runtime (0 peticiones a `fonts.googleapis.com` en `treatment`). La diferencia `control` vs. `treatment` mide de forma limpia el impacto de `next/image`, `next/font/local`, SSR de `PromoBanner`/`DynamicHomeSections`, paralelización/caching SSR (`Promise.all` + `?view=card`) y eliminación de `legacySlowWork` + `useTransition`, mientras que la mejora global acumulada respecto a `v0` se audita contra `docs/baseline/v0/snapshot.json`.
 - [x] **Sin otro experimento Carril C activo en paralelo:** `EXP_ACTIVE=cwv_v1` es exclusivo (máximo 1 experimento activo simultáneamente; cardinalidad `< 10,000` series Mimir).
 - [x] **Comparación desagregada por `device_class` (`desktop` / `mobile`) y `traffic_type` (`synthetic` / `real`).**
 - [x] **Selectores `data-testid` verificados en ambas variantes (`control` y `treatment`):** el pipeline CI (`.github/workflows/deploy.yml`) ejecuta los smoke tests bloqueantes desktop + mobile `390px` sobre ambos brazos (`control` y `EXP_ACTIVE=cwv_v1` / `EXP_MODE=treatment`), incluyendo smoke check de `/_next/image` (`sharp` AVIF/WebP).
