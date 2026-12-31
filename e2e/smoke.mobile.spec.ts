@@ -7,6 +7,13 @@ import {
   trackUnexpectedHttp5xx,
 } from "./helpers";
 
+const rawArm = (process.env.SMOKE_ARM || "").trim();
+const ARM = rawArm
+  ? rawArm.replace(/[^a-zA-Z0-9_-]/g, "-")
+  : process.env.EXP_ACTIVE && process.env.EXP_ACTIVE !== "none"
+    ? `treatment-${process.env.EXP_ACTIVE.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    : "control";
+
 interface ViewportMetrics {
   targetWidth: number;
   innerWidth: number;
@@ -119,6 +126,7 @@ test.describe("Mobile 390px Smoke (blocking gate via ENFORCE_MOBILE_SMOKE=1)", (
     };
 
     const summary = {
+      arm: ARM,
       mode: ENFORCE_MOBILE_SMOKE ? "enforced" : "baseline-aware",
       viewport: "390x844",
       home: homeMetrics,
@@ -130,8 +138,11 @@ test.describe("Mobile 390px Smoke (blocking gate via ENFORCE_MOBILE_SMOKE=1)", (
     };
 
     mkdirSync("test-results", { recursive: true });
-    writeFileSync(join("test-results", "mobile-smoke-summary.json"), JSON.stringify(summary, null, 2));
-    console.log(`[mobile-390px-smoke] ${JSON.stringify(summary)}`);
+    writeFileSync(
+      join("test-results", `mobile-smoke-summary-${ARM}.json`),
+      JSON.stringify(summary, null, 2)
+    );
+    console.log(`[mobile-390px-smoke:${ARM}] ${JSON.stringify(summary)}`);
 
     if (ENFORCE_MOBILE_SMOKE) {
       for (const [routeName, metrics] of Object.entries(routes)) {

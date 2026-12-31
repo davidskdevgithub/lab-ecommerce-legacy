@@ -5,7 +5,7 @@ import {
 } from "../../../lib/experiments";
 import PdpLegacyClient from "./PdpLegacyClient";
 import PdpTreatmentPage from "./PdpTreatmentPage";
-import { shouldRenderPdpRscTreatment } from "./pdpExperiment";
+import { resolvePdpMode } from "./pdpExperiment";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +21,17 @@ export default async function ProductDetailPage({
   const expActive =
     incomingHeaders.get(EXP_ACTIVE_HEADER) ?? process.env.EXP_ACTIVE;
   const expVariantHeader = incomingHeaders.get(EXP_VARIANT_HEADER);
+  const pdpMode = resolvePdpMode(expActive, expVariantHeader);
 
-  if (shouldRenderPdpRscTreatment(expActive, expVariantHeader)) {
-    return <PdpTreatmentPage slug={slug} incomingHeaders={incomingHeaders} />;
+  if (pdpMode.mode !== "legacy") {
+    return (
+      <PdpTreatmentPage
+        slug={slug}
+        incomingHeaders={incomingHeaders}
+        disableLegacySlowWork={pdpMode.disableLegacySlowWork}
+        useOptimizedImage={pdpMode.useOptimizedImage}
+      />
+    );
   }
 
   return <PdpLegacyClient slug={slug} />;
