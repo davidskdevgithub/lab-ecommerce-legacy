@@ -18,22 +18,36 @@ import (
 
 type responseRecorder struct {
 	http.ResponseWriter
-	status int
-	bytes  int
+	status      int
+	bytes       int
+	wroteHeader bool
 }
 
 func (rr *responseRecorder) WriteHeader(code int) {
+	if code >= 100 && code < 200 {
+		rr.ResponseWriter.WriteHeader(code)
+		return
+	}
+	if rr.wroteHeader {
+		return
+	}
 	rr.status = code
+	rr.wroteHeader = true
 	rr.ResponseWriter.WriteHeader(code)
 }
 
 func (rr *responseRecorder) Write(p []byte) (int, error) {
-	if rr.status == 0 {
+	if !rr.wroteHeader {
 		rr.status = http.StatusOK
+		rr.wroteHeader = true
 	}
 	n, err := rr.ResponseWriter.Write(p)
 	rr.bytes += n
 	return n, err
+}
+
+func (rr *responseRecorder) Unwrap() http.ResponseWriter {
+	return rr.ResponseWriter
 }
 
 func Observability(logger *slog.Logger) func(http.Handler) http.Handler {

@@ -75,14 +75,16 @@ func main() {
 	limiter := middleware.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst)
 
 	// Middleware order (outermost to innermost):
-	// CORS -> SyntheticAuth -> Observability -> RateLimiter -> SimulatedLatency -> Mux
+	// CORS -> SyntheticAuth -> Observability -> Gzip -> RateLimiter -> SimulatedLatency -> CachePolicy -> Mux
 	var reqLogger = slog.Default()
 	if otelProviders != nil && otelProviders.Logger != nil {
 		reqLogger = otelProviders.Logger
 	}
 	var handler http.Handler = mux
+	handler = middleware.CachePolicy(handler)
 	handler = middleware.SimulatedLatency(cfg.SimulatedLatencyMS)(handler)
 	handler = limiter.Middleware(handler)
+	handler = middleware.Gzip(handler)
 	handler = middleware.Observability(reqLogger)(handler)
 	handler = middleware.SyntheticAuth(cfg.SyntheticTrafficKey)(handler)
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
@@ -97,8 +99,8 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("api listening on :%s (latency=%dms, rate_limit=%d rpm, burst=%d)",
-			cfg.Port, cfg.SimulatedLatencyMS, cfg.RateLimitRPM, cfg.RateLimitBurst)
+		log.Printf("api listening on :%s (latency=%dms, rate_limit=%d rpm, burst=%d, ff_sql_batch=%t)",
+			cfg.Port, cfg.SimulatedLatencyMS, cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.FFSQLBatch)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}

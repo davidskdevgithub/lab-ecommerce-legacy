@@ -21,6 +21,20 @@ jobs:
     name: Go API Tests (race)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: coffee_legacy_test
+          POSTGRES_USER: coffee
+          POSTGRES_PASSWORD: coffee_legacy_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U coffee -d coffee_legacy_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,8 +45,11 @@ jobs:
           go-version-file: apps/api/go.mod
           cache-dependency-path: apps/api/go.sum
 
-      - name: Run Go unit & race tests
+      - name: Run Go unit, parity & race tests
         working-directory: apps/api
+        env:
+          PARITY_REQUIRED: "1"
+          TEST_DATABASE_URL: postgres://coffee:coffee_legacy_dev@127.0.0.1:5432/coffee_legacy_test?sslmode=disable
         run: go test -race -v -cover ./...
 
   storefront-checks:

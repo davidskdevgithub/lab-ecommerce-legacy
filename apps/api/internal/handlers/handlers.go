@@ -14,6 +14,34 @@ import (
 
 	"github.com/lab-ecommerce-legacy/api/internal/config"
 	"github.com/lab-ecommerce-legacy/api/internal/middleware"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+)
+
+const (
+	productSelectColumns = `p.id, p.slug, p.name, p.category_id, p.product_type,
+		p.origin, p.region, p.farm, p.roast_level, p.process,
+		p.altitude, p.flavor_notes, p.brew_methods, p.short_description,
+		p.description, p.tasting_story, p.roaster_notes, p.metadata,
+		p.image_url, p.gallery_urls, p.base_price_cents, p.is_featured,
+		p.is_subscribable, p.subscription_discount_pct, p.bag_count, p.created_at`
+
+	productWithMetaBaseQuery = `SELECT ` + productSelectColumns + `,
+		c.slug, c.name,
+		COALESCE(r.review_count, 0),
+		COALESCE(r.rating_avg, 0)
+	FROM products p
+	JOIN categories c ON c.id = p.category_id
+	LEFT JOIN LATERAL (
+		SELECT COUNT(*) AS review_count,
+			COALESCE(AVG(rating), 0)::double precision AS rating_avg
+		FROM reviews rev
+		WHERE rev.product_id = p.id
+	) r ON TRUE`
+
+	variantSelectColumns = `id, product_id, sku, label, weight_grams,
+		grind_type, price_cents, compare_at_price_cents,
+		stock_quantity, is_default, created_at`
 )
 
 type Handler struct {
@@ -199,7 +227,34 @@ func (h *Handler) ListBanners(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"banners": banners})
 }
 
+func (h *Handler) tagSQLBatchSpan(ctx context.Context) {
+	trace.SpanFromContext(ctx).SetAttributes(attribute.Bool("flags.sql_batch", h.Cfg.FFSQLBatch))
+}
+
 func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
+
+	q, err := parseStrictQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+
+	view, ok := parseCategoryViewParam(q)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_view")
+		return
+	}
+	if view == "public" {
+		h.listCategoriesPublic(w, r)
+		return
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.listCategoriesBatch(w, r)
+		return
+	}
+
 	rows, err := h.DB.QueryContext(r.Context(), `SELECT * FROM categories ORDER BY display_order ASC`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load categories")
@@ -233,6 +288,34 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
+
+	q, qErr := parseStrictQuery(r)
+	if qErr != nil {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+
+	params, errCode := parseListProductsParams(q)
+	if errCode != "" {
+		writeError(w, http.StatusBadRequest, errCode)
+		return
+	}
+
+	if params.view == "card" {
+		h.listProductsCards(w, r, params)
+		return
+	}
+	if params.paginated {
+		h.listProductsPaginatedFull(w, r, params)
+		return
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.listProductsBatch(w, r)
+		return
+	}
+
 	categorySlug := strings.TrimSpace(r.URL.Query().Get("category"))
 	featuredOnly := r.URL.Query().Get("featured") == "true"
 
@@ -283,9 +366,37 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 // GetProductBySlug intentionally returns ONLY base product details without
 // variants, inventory, reviews, or recommendations so PDP must waterfall 5 calls.
 func (h *Handler) GetProductBySlug(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
 	slug := strings.TrimSpace(r.PathValue("slug"))
 	if slug == "" {
 		writeError(w, http.StatusBadRequest, "missing product slug")
+		return
+	}
+
+	q, err := parseStrictQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+
+	view, ok := parseProductViewParam(q)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_view")
+		return
+	}
+
+	if q.Has("include") {
+		includes, valid := parseIncludeParam(q["include"])
+		if !valid {
+			writeError(w, http.StatusBadRequest, "invalid_include")
+			return
+		}
+		h.getProductBySlugWithInclude(w, r, slug, includes, view)
+		return
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.getProductBySlugBatch(w, r, slug)
 		return
 	}
 
@@ -337,9 +448,15 @@ func (h *Handler) GetProductVariants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetProductInventory(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
 	productID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || productID <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid product id")
+		return
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.getProductInventoryBatch(w, r, productID)
 		return
 	}
 
@@ -440,9 +557,31 @@ func (h *Handler) GetProductReviews(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetProductRecommendations(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
 	productID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || productID <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid product id")
+		return
+	}
+
+	q, err := parseStrictQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+
+	view, ok := parseProductViewParam(q)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_view")
+		return
+	}
+	if view == "card" {
+		h.getProductRecommendationsCards(w, r, productID)
+		return
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.getProductRecommendationsBatch(w, r, productID)
 		return
 	}
 
@@ -487,6 +626,7 @@ func (h *Handler) GetProductRecommendations(w http.ResponseWriter, r *http.Reque
 // SearchProducts implements deliberate naive substring matching (ILIKE on name/description only,
 // ignoring flavor_notes/brew_methods/typos) with inverse-length jitter to expose client race conditions.
 func (h *Handler) SearchProducts(w http.ResponseWriter, r *http.Request) {
+	h.tagSQLBatchSpan(r.Context())
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -516,6 +656,11 @@ func (h *Handler) SearchProducts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+
+	if h.Cfg.FFSQLBatch {
+		h.searchProductsBatch(w, r, query)
+		return
 	}
 
 	// Deliberate naive substring query: misses typos, flavor_notes, brew_methods, and roast_level
@@ -663,4 +808,319 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]any{
 		"error": message,
 	})
+}
+
+func roundRatingAvg(avg float64) float64 {
+	return math.Round(avg*10) / 10
+}
+
+func inventoryStatus(qty int) string {
+	if qty <= 0 {
+		return "out_of_stock"
+	}
+	if qty <= 8 {
+		return "low_stock"
+	}
+	return "in_stock"
+}
+
+func (h *Handler) listCategoriesBatch(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.DB.QueryContext(r.Context(), `
+		SELECT c.id, c.slug, c.name, c.description, c.hero_image,
+		       c.display_order, c.internal_notes, c.created_at,
+		       COUNT(p.id) AS product_count
+		FROM categories c
+		LEFT JOIN products p ON p.category_id = c.id
+		GROUP BY c.id
+		ORDER BY c.display_order ASC`,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load categories")
+		return
+	}
+	defer rows.Close()
+
+	categories := make([]Category, 0)
+	for rows.Next() {
+		var c Category
+		if err := rows.Scan(
+			&c.ID, &c.Slug, &c.Name, &c.Description, &c.HeroImage,
+			&c.DisplayOrder, &c.InternalNotes, &c.CreatedAt, &c.ProductCount,
+		); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to scan category")
+			return
+		}
+		categories = append(categories, c)
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to iterate categories")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"categories": categories})
+}
+
+func (h *Handler) listProductsBatch(w http.ResponseWriter, r *http.Request) {
+	categorySlug := strings.TrimSpace(r.URL.Query().Get("category"))
+	featuredOnly := r.URL.Query().Get("featured") == "true"
+
+	var rows *sql.Rows
+	var err error
+
+	switch {
+	case categorySlug != "":
+		rows, err = h.DB.QueryContext(
+			r.Context(),
+			productWithMetaBaseQuery+` WHERE c.slug = $1 ORDER BY p.id ASC`,
+			categorySlug,
+		)
+	case featuredOnly:
+		rows, err = h.DB.QueryContext(
+			r.Context(),
+			productWithMetaBaseQuery+` WHERE p.is_featured = TRUE ORDER BY p.id ASC`,
+		)
+	default:
+		rows, err = h.DB.QueryContext(
+			r.Context(),
+			productWithMetaBaseQuery+` ORDER BY p.id ASC`,
+		)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load products")
+		return
+	}
+	defer rows.Close()
+
+	products, err := scanProductsWithMeta(rows)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to scan products")
+		return
+	}
+
+	if err := h.attachVariantsBatch(r.Context(), products); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load product variants")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"products": products,
+		"total":    len(products),
+	})
+}
+
+func (h *Handler) getProductBySlugBatch(w http.ResponseWriter, r *http.Request, slug string) {
+	row := h.DB.QueryRowContext(
+		r.Context(),
+		`SELECT `+productSelectColumns+`, c.slug, c.name
+		 FROM products p
+		 JOIN categories c ON c.id = p.category_id
+		 WHERE p.slug = $1`,
+		slug,
+	)
+
+	var p Product
+	err := row.Scan(
+		&p.ID, &p.Slug, &p.Name, &p.CategoryID, &p.ProductType,
+		&p.Origin, &p.Region, &p.Farm, &p.RoastLevel, &p.Process,
+		&p.Altitude, &p.FlavorNotes, &p.BrewMethods, &p.ShortDescription,
+		&p.Description, &p.TastingStory, &p.RoasterNotes, &p.Metadata,
+		&p.ImageURL, &p.GalleryURLs, &p.BasePriceCents, &p.IsFeatured,
+		&p.IsSubscribable, &p.SubscriptionDiscountPct, &p.BagCount, &p.CreatedAt,
+		&p.CategorySlug, &p.CategoryName,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "product not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load product")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"product": p})
+}
+
+func (h *Handler) getProductInventoryBatch(w http.ResponseWriter, r *http.Request, productID int) {
+	rows, err := h.DB.QueryContext(
+		r.Context(),
+		`SELECT id, sku, stock_quantity FROM product_variants WHERE product_id = $1 ORDER BY id ASC`,
+		productID,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load inventory")
+		return
+	}
+	defer rows.Close()
+
+	inventory := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, qty int
+		var sku string
+		if err := rows.Scan(&id, &sku, &qty); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to scan inventory")
+			return
+		}
+		inventory = append(inventory, map[string]any{
+			"variant_id":     id,
+			"sku":            sku,
+			"stock_quantity": qty,
+			"status":         inventoryStatus(qty),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to iterate inventory")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"product_id": productID,
+		"inventory":  inventory,
+		"checked_at": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (h *Handler) getProductRecommendationsBatch(w http.ResponseWriter, r *http.Request, productID int) {
+	var categoryID int
+	if err := h.DB.QueryRowContext(r.Context(), `SELECT category_id FROM products WHERE id = $1`, productID).Scan(&categoryID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "product not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to lookup product")
+		return
+	}
+
+	rows, err := h.DB.QueryContext(
+		r.Context(),
+		productWithMetaBaseQuery+`
+		WHERE p.id != $1
+		ORDER BY (p.category_id = $2) DESC, p.is_featured DESC, p.id ASC
+		LIMIT 4`,
+		productID, categoryID,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load recommendations")
+		return
+	}
+	defer rows.Close()
+
+	recs, err := scanProductsWithMeta(rows)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to scan recommendations")
+		return
+	}
+
+	if err := h.attachVariantsBatch(r.Context(), recs); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load recommendation variants")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"product_id":      productID,
+		"recommendations": recs,
+	})
+}
+
+func (h *Handler) searchProductsBatch(w http.ResponseWriter, r *http.Request, query string) {
+	rows, err := h.DB.QueryContext(
+		r.Context(),
+		productWithMetaBaseQuery+`
+		WHERE p.name ILIKE '%' || $1 || '%'
+		   OR p.description ILIKE '%' || $1 || '%'
+		ORDER BY p.id ASC`,
+		query,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "search query failed")
+		return
+	}
+	defer rows.Close()
+
+	products, err := scanProductsWithMeta(rows)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to scan search results")
+		return
+	}
+
+	if err := h.attachVariantsBatch(r.Context(), products); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load search product variants")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"query":    query,
+		"products": products,
+		"total":    len(products),
+	})
+}
+
+func scanProductsWithMeta(rows *sql.Rows) ([]Product, error) {
+	products := make([]Product, 0)
+	for rows.Next() {
+		var p Product
+		var ratingAvg float64
+		if err := rows.Scan(
+			&p.ID, &p.Slug, &p.Name, &p.CategoryID, &p.ProductType,
+			&p.Origin, &p.Region, &p.Farm, &p.RoastLevel, &p.Process,
+			&p.Altitude, &p.FlavorNotes, &p.BrewMethods, &p.ShortDescription,
+			&p.Description, &p.TastingStory, &p.RoasterNotes, &p.Metadata,
+			&p.ImageURL, &p.GalleryURLs, &p.BasePriceCents, &p.IsFeatured,
+			&p.IsSubscribable, &p.SubscriptionDiscountPct, &p.BagCount, &p.CreatedAt,
+			&p.CategorySlug, &p.CategoryName,
+			&p.ReviewCount, &ratingAvg,
+		); err != nil {
+			return nil, err
+		}
+		p.RatingAvg = roundRatingAvg(ratingAvg)
+		products = append(products, p)
+	}
+	return products, rows.Err()
+}
+
+func extractProductIDsInt32(products []Product) []int32 {
+	ids := make([]int32, len(products))
+	for i := range products {
+		ids[i] = int32(products[i].ID)
+	}
+	return ids
+}
+
+func attachVariantsToProducts(products []Product, variants []Variant) {
+	byProduct := make(map[int][]Variant, len(products))
+	for _, v := range variants {
+		byProduct[v.ProductID] = append(byProduct[v.ProductID], v)
+	}
+	for i := range products {
+		if vs := byProduct[products[i].ID]; len(vs) > 0 {
+			products[i].Variants = vs
+		}
+	}
+}
+
+func (h *Handler) attachVariantsBatch(ctx context.Context, products []Product) error {
+	if len(products) == 0 {
+		return nil
+	}
+
+	productIDs := extractProductIDsInt32(products)
+	rows, err := h.DB.QueryContext(
+		ctx,
+		`SELECT `+variantSelectColumns+`
+		 FROM product_variants
+		 WHERE product_id = ANY($1::int[])
+		 ORDER BY product_id ASC, id ASC`,
+		productIDs,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	variants, err := scanVariants(rows)
+	if err != nil {
+		return err
+	}
+
+	attachVariantsToProducts(products, variants)
+	return nil
 }

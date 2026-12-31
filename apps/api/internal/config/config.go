@@ -17,6 +17,7 @@ type Config struct {
 	OTLPEndpoint        string
 	AppVersion          string
 	DeployEnv           string
+	FFSQLBatch          bool
 }
 
 func Load() Config {
@@ -40,6 +41,7 @@ func Load() Config {
 		OTLPEndpoint:        strings.TrimRight(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "/"),
 		AppVersion:          getEnv("APP_VERSION", "v0"),
 		DeployEnv:           getEnv("DEPLOY_ENV", "production"),
+		FFSQLBatch:          getEnvBool("FF_SQL_BATCH", false),
 	}
 }
 
@@ -56,6 +58,18 @@ func getEnvInt(key string, fallback int) int {
 		return fallback
 	}
 	parsed, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(raw)
 	if err != nil {
 		return fallback
 	}
