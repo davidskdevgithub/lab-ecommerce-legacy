@@ -113,6 +113,10 @@ jobs:
         run: docker compose -f docker-compose.yml build
 
       - name: Start stack for E2E smoke (postgres, api, storefront)
+        # otel-collector is intentionally omitted in CI E2E; disable OTLP export so
+        # non-existent otel-collector DNS lookups cannot saturate Node's libuv threadpool.
+        env:
+          OTEL_EXPORTER_OTLP_ENDPOINT: ""
         run: docker compose up -d --no-build postgres api storefront
 
       - name: Wait for API and Storefront healthchecks
@@ -202,6 +206,10 @@ jobs:
             playwright-report/
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Dump container logs on E2E failure
+        if: failure()
+        run: docker compose logs --tail=120 storefront api
 
       - name: Teardown Compose stack
         if: always()
