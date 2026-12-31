@@ -17,6 +17,7 @@
 }
 
 .heroImageWrap {
+  position: relative;
   aspect-ratio: 1 / 1;
   width: 100%;
   background: var(--color-surface-subtle);
@@ -39,6 +40,7 @@
 }
 
 .thumbButton {
+  position: relative;
   aspect-ratio: 1 / 1;
   width: 100%;
   padding: 0;

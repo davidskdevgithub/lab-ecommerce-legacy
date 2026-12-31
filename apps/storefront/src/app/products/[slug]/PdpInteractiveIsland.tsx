@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type ReactNode } from "react";
 import { useCart } from "../../../context/CartContext";
 import { formatMoney } from "../../../lib/api";
@@ -22,12 +23,16 @@ interface PdpInteractiveIslandProps {
   product: Product;
   variants: ProductVariant[];
   inventorySlot: ReactNode;
+  disableLegacySlowWork?: boolean;
+  useOptimizedImage?: boolean;
 }
 
 export default function PdpInteractiveIsland({
   product,
   variants,
   inventorySlot,
+  disableLegacySlowWork = false,
+  useOptimizedImage = false,
 }: PdpInteractiveIslandProps) {
   const { addItem, loading: cartLoading } = useCart();
   const { selectedVariantId, setSelectedVariantId } = usePdpSelectedVariant();
@@ -60,12 +65,14 @@ export default function PdpInteractiveIsland({
     (baseUnitPriceCents * (100 - subscriptionDiscountPct)) / 100
   );
 
-  // NOTE (Experiment 001 / FE-04 isolation): runHeavyVariantRecalculation is
-  // intentionally retained here so INP attribution stays cleanly isolated for
-  // EXP_ACTIVE=cwv_v1 (FE-07, PR M2.4).
+  // NOTE: Under EXP_ACTIVE=pdp_rsc (disableLegacySlowWork=false), runHeavyVariantRecalculation
+  // stays active to isolate Experiment 001 attribution. Under EXP_ACTIVE=cwv_v1 treatment
+  // (disableLegacySlowWork=true), synchronous CPU burn is disabled for FE-07 INP.
   function selectWeight(weight: number) {
     const match = resolveVariantForWeight(variants, weight, selectedGrind);
-    runHeavyVariantRecalculation(variants, match);
+    if (!disableLegacySlowWork) {
+      runHeavyVariantRecalculation(variants, match);
+    }
     setSelectedWeight(weight);
     if (match) {
       setSelectedVariantId(match.id);
@@ -78,7 +85,9 @@ export default function PdpInteractiveIsland({
 
   function selectGrind(grind: string) {
     const match = resolveVariantForGrind(variants, grind, selectedWeight);
-    runHeavyVariantRecalculation(variants, match);
+    if (!disableLegacySlowWork) {
+      runHeavyVariantRecalculation(variants, match);
+    }
     setSelectedGrind(grind);
     if (match) {
       setSelectedVariantId(match.id);
@@ -90,13 +99,17 @@ export default function PdpInteractiveIsland({
   }
 
   function selectDirectVariant(variant: ProductVariant) {
-    runHeavyVariantRecalculation(variants, variant);
+    if (!disableLegacySlowWork) {
+      runHeavyVariantRecalculation(variants, variant);
+    }
     setSelectedVariantId(variant.id);
     trackFunnelEvent("variant_selected");
   }
 
   function selectPurchaseType(nextType: PurchaseType) {
-    runHeavyVariantRecalculation(variants, selectedVariant);
+    if (!disableLegacySlowWork) {
+      runHeavyVariantRecalculation(variants, selectedVariant);
+    }
     setPurchaseType(nextType);
   }
 
@@ -143,15 +156,26 @@ export default function PdpInteractiveIsland({
     <div className={styles.pdpGrid}>
       <div className={styles.gallery}>
         <div className={styles.heroImageWrap}>
-          <img
-            src={activeImage || product.image_url}
-            alt={product.name}
-            width={600}
-            height={600}
-            fetchPriority="high"
-            decoding="async"
-            className={styles.heroImage}
-          />
+          {useOptimizedImage ? (
+            <Image
+              src={activeImage || product.image_url}
+              alt={product.name}
+              fill
+              priority
+              sizes="(max-width: 767px) 100vw, 52vw"
+              className={styles.heroImage}
+            />
+          ) : (
+            <img
+              src={activeImage || product.image_url}
+              alt={product.name}
+              width={600}
+              height={600}
+              fetchPriority="high"
+              decoding="async"
+              className={styles.heroImage}
+            />
+          )}
         </div>
         {gallery.length > 1 ? (
           <div className={styles.thumbs}>
@@ -170,14 +194,24 @@ export default function PdpInteractiveIsland({
                   }
                   onClick={() => setActiveImage(url)}
                 >
-                  <img
-                    src={url}
-                    alt=""
-                    width={200}
-                    height={200}
-                    decoding="async"
-                    className={styles.thumbImage}
-                  />
+                  {useOptimizedImage ? (
+                    <Image
+                      src={url}
+                      alt=""
+                      fill
+                      sizes="96px"
+                      className={styles.thumbImage}
+                    />
+                  ) : (
+                    <img
+                      src={url}
+                      alt=""
+                      width={200}
+                      height={200}
+                      decoding="async"
+                      className={styles.thumbImage}
+                    />
+                  )}
                 </button>
               );
             })}

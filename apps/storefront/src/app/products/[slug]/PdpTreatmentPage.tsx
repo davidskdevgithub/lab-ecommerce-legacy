@@ -21,11 +21,15 @@ interface IncomingHeadersLike {
 interface PdpTreatmentPageProps {
   slug: string;
   incomingHeaders: IncomingHeadersLike;
+  disableLegacySlowWork?: boolean;
+  useOptimizedImage?: boolean;
 }
 
 export default async function PdpTreatmentPage({
   slug,
   incomingHeaders,
+  disableLegacySlowWork = false,
+  useOptimizedImage = false,
 }: PdpTreatmentPageProps) {
   let data: ProductBySlugResponse;
   try {
@@ -67,6 +71,8 @@ export default async function PdpTreatmentPage({
           key={product.id}
           product={product}
           variants={variants}
+          disableLegacySlowWork={disableLegacySlowWork}
+          useOptimizedImage={useOptimizedImage}
           inventorySlot={
             <Suspense fallback={<InventoryStripSkeleton />}>
               <InventoryStripServer
@@ -90,6 +96,7 @@ export default async function PdpTreatmentPage({
         <RecommendationsServer
           productId={product.id}
           incomingHeaders={incomingHeaders}
+          useOptimizedImage={useOptimizedImage}
         />
       </Suspense>
     </div>
