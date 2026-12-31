@@ -88,3 +88,10 @@ Presentar siempre un resumen estructurado con:
 Al cerrar el milestone (antes de pasar al siguiente):
 1. Revisar explícitamente qué **desvíos, trampas de entorno o supuestos incorrectos** aparecieron durante la ejecución (ej. gotchas de toolchain, CORS, globs de tests, límites de herramientas como `axe-core`).
 2. Capturar los aprendizajes duraderos actualizando `AGENTS.md`, esta skill (`.agents/skills/milestone-delivery-gate/SKILL.md`) o el ADR afectado para que el siguiente milestone arranque con menos fricción y guardrails más precisos.
+
+#### Aprendizajes consolidados en M2 (`BE-02`, `FE-04`, `FE-05..07`)
+- **Next.js 15.5 Data Cache & tracing:** `incremental-cache` elimina automáticamente `traceparent`/`tracestate` al calcular las cache keys, por lo que `serverApiGet` puede propagar headers OTel junto con `next: { revalidate: 60 }` sin fragmentar el caché.
+- **PostgreSQL `ANY($1::int[])` con `pgx/v5/stdlib` + `otelsql`:** pasar `[]int32` para aprovechar el fast-path nativo de `pgx` sin depender de adaptadores de arrays legacy.
+- **Cookies de experimentos A/B (Carril C):** `EXP_MODE=control|treatment` (`forced_mode`) nunca escribe ni borra cookies (evita corromper sesiones asignadas durante dark-launch o kill-switch rollback); el valor de `exp_variant` usa formato con scope `<expActive>:<variant>` para impedir contaminación cruzada entre experimentos consecutivos.
+- **Telemetría CDP de transferencia en `traffic-simulator`:** contabilizar `encodedDataLength` en `loadingFinished` incluyendo respuestas `0`-byte de caché caliente para reflejar fielmente la caída de bytes transferidos sin falsos ceros/omitidos.
+- **Cobertura E2E en CI para Carril C + `sharp`:** el workflow CI (`.github/workflows/deploy.yml`) ejecuta los smoke tests bloqueantes (desktop + mobile `390px`) tanto en `control` como en el brazo `treatment` activo (`EXP_ACTIVE=cwv_v1`, `EXP_MODE=treatment`), verificando además `/_next/image` (`sharp` AVIF/WebP en imagen standalone `node:22-alpine`) y la verificación matemática de contraste AA en `tokens.contrast.test.ts`.

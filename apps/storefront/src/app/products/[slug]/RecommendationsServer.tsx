@@ -1,4 +1,5 @@
 import ProductCard from "../../../components/ProductCard";
+import ProductCardV1 from "../../../components/ProductCardV1";
 import { serverApiGet } from "../../../lib/api";
 import type {
   ProductCardItem,
@@ -13,11 +14,13 @@ interface IncomingHeadersLike {
 interface RecommendationsServerProps {
   productId: number;
   incomingHeaders: IncomingHeadersLike;
+  useOptimizedImage?: boolean;
 }
 
 export default async function RecommendationsServer({
   productId,
   incomingHeaders,
+  useOptimizedImage = false,
 }: RecommendationsServerProps) {
   let recommendations: ProductCardItem[] = [];
   try {
@@ -44,9 +47,13 @@ export default async function RecommendationsServer({
 
       {recommendations.length > 0 ? (
         <div className={styles.recommendationsGrid}>
-          {recommendations.map((rec) => (
-            <ProductCard key={rec.id} product={rec} />
-          ))}
+          {recommendations.map((rec) =>
+            useOptimizedImage ? (
+              <ProductCardV1 key={rec.id} product={rec} />
+            ) : (
+              <ProductCard key={rec.id} product={rec} />
+            )
+          )}
         </div>
       ) : (
         <p className={styles.emptySectionCopy}>

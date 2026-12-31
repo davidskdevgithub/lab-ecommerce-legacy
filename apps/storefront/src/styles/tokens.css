@@ -25,14 +25,17 @@
     --color-text-secondary: var(--palette-espresso-700);
     --color-text-muted: var(--palette-taupe-700);
     --color-text-on-dark: var(--palette-cream-100);
+    --color-surface-dark: var(--palette-espresso-900);
+    --color-border-dark: var(--palette-espresso-700);
     --color-accent: var(--palette-roast-700);
     --color-danger: var(--palette-crimson-700);
     --color-focus-ring: var(--palette-roast-600);
     --color-overlay: rgba(20, 15, 12, 0.48);
+    --color-hero-scrim: rgba(31, 25, 22, 0.56);
 
     /* Typography */
-    --font-serif: "Cormorant Garamond", Georgia, serif;
-    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-serif: var(--font-cormorant, "Cormorant Garamond"), Georgia, serif;
+    --font-sans: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
     /* Layout & Sticky Header Offset */
     --header-height: 76px;

@@ -12,12 +12,13 @@ const nextConfig = {
     "@opentelemetry/sdk-trace-base",
     "@opentelemetry/sdk-trace-node",
   ],
-  // Deliberate legacy choice: disables Next.js image optimization
+  // Enable Next.js Image Optimization (AVIF/WebP via sharp) and server gzip compression (FE-05 / ADR 0004).
+  // Note: during EXP_ACTIVE=cwv_v1, control vs. treatment diverge at the component/route level.
   images: {
-    unoptimized: true,
+    unoptimized: false,
+    formats: ["image/avif", "image/webp"],
   },
-  // Deliberate legacy choice: disable gzip compression in Next server
-  compress: false,
+  compress: true,
 };
 
 export default nextConfig;

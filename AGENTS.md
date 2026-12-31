@@ -16,9 +16,9 @@ Guía operativa y guardrails de ingeniería para agentes de IA y desarrolladores
 | `docs/` | ADRs, Runbooks, Baseline `v0` congelado y Experiment Briefs | — | Fuente autoritativa de arquitectura y evidencia empírica |
 
 ### Comandos de verificación local
-- **Go API:** `cd apps/api && go test -race ./...` *(si corrés `-cover` en macOS con `GOTOOLCHAIN=auto`, anteponer `PATH="$(go env GOROOT)/bin:$PATH"`)*
+- **Go API:** `cd apps/api && go test -race ./...` *(para incluir los tests de paridad SQL contra Postgres, exportar `TEST_DATABASE_URL` y `PARITY_REQUIRED=1`; si corrés `-cover` en macOS con `GOTOOLCHAIN=auto`, anteponer `PATH="$(go env GOROOT)/bin:$PATH"`)*
 - **Storefront tests / typecheck / build:**
-  - `pnpm --filter storefront test` *(corre `node --test 'src/**/*.test.mjs' 'src/**/*.test.ts'` con type-stripping nativo de Node 22: evitar `enum`/`namespace`/parameter properties y usar extensiones explícitas `.ts`/`.js` en imports relativos cargados por `node --test`)*
+  - `pnpm --filter storefront test` *(corre `node --test 'src/**/*.test.mjs' 'src/**/*.test.ts'` con type-stripping nativo de Node 22 —incluyendo verificación matemática WCAG 2.2 AA en `src/lib/tokens.contrast.test.ts`—: evitar `enum`/`namespace`/parameter properties y usar extensiones explícitas `.ts`/`.js` en imports relativos cargados por `node --test`)*
   - `pnpm --filter storefront typecheck`
   - `pnpm --filter storefront build`
 - **Traffic Simulator:** `cd apps/traffic-simulator && bun test && ./node_modules/.bin/tsc --noEmit` *(si `bun` no está en el PATH local, correr dentro de la imagen Docker del simulador montando `src/` y `tsconfig.json`)*

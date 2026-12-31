@@ -164,6 +164,48 @@ export interface ProductRecommendationsResponse {
   recommendations: ProductCardItem[];
 }
 
+export interface Banner {
+  id: number;
+  slug: string;
+  placement: string;
+  title: string;
+  subtitle?: string;
+  cta_text?: string;
+  cta_href?: string;
+  promo_code?: string;
+  active?: boolean;
+  priority?: number;
+}
+
+export interface BannersResponse {
+  banners: Banner[];
+}
+
+export interface Category {
+  id: number;
+  slug: string;
+  name: string;
+  description?: string;
+  hero_image: string;
+  display_order?: number;
+  product_count?: number;
+}
+
+export interface CategoriesResponse {
+  categories: Category[];
+}
+
+export interface ProductsResponse {
+  products: Product[];
+  total?: number;
+}
+
+export interface ProductsCardResponse {
+  products: ProductCardItem[];
+  total?: number;
+  next_cursor?: string | null;
+}
+
 export interface SearchResponse {
   query: string;
   products: Product[];

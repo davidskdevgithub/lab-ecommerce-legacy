@@ -170,8 +170,40 @@ jobs:
           API_URL: http://localhost:8080
           SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
           ENFORCE_MOBILE_SMOKE: "1"
+          SMOKE_ARM: control
           PLAYWRIGHT_HTML_REPORT: playwright-report/blocking
         run: pnpm exec playwright test e2e/smoke.desktop.spec.ts e2e/smoke.mobile.spec.ts --output=test-results/blocking
+
+      - name: Run Desktop & Mobile 390px E2E Smoke on cwv_v1 treatment
+        env:
+          EXP_ACTIVE: cwv_v1
+          EXP_MODE: treatment
+          FF_SQL_BATCH: "true"
+          OTEL_EXPORTER_OTLP_ENDPOINT: ""
+          BASE_URL: http://localhost:3000
+          API_URL: http://localhost:8080
+          SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
+          ENFORCE_MOBILE_SMOKE: "1"
+          SMOKE_ARM: treatment-cwv_v1
+          PLAYWRIGHT_HTML_REPORT: playwright-report/blocking-treatment
+        run: |
+          docker compose up -d --force-recreate --no-build api storefront
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && \
+               curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              echo "cwv_v1 treatment API and Storefront healthy on attempt $i"
+              break
+            fi
+            if [ "$i" -eq 45 ]; then
+              echo "Timed out waiting for cwv_v1 treatment services; dumping logs:"
+              docker compose logs --tail=100 api storefront
+              exit 1
+            fi
+            sleep 2
+          done
+          curl -fsS -H "Accept: image/avif,image/webp,*/*" -o /dev/null \
+            "http://127.0.0.1:3000/_next/image?url=%2Fimages%2Fhero-roastery.png&w=640&q=75"
+          pnpm exec playwright test e2e/smoke.desktop.spec.ts e2e/smoke.mobile.spec.ts --output=test-results/blocking-treatment
 
       # Diagnostic until FE-08 sets ENFORCE_A11Y_GATE=1
       - name: Run WCAG 2.2 AA Baseline Scan (diagnostic until FE-08)
@@ -188,14 +220,22 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
+            const path = require("node:path");
             const lines = ["### E2E & Baseline Summary", ""];
-            if (fs.existsSync("test-results/mobile-smoke-summary.json")) {
-              const m = JSON.parse(fs.readFileSync("test-results/mobile-smoke-summary.json", "utf8"));
-              lines.push("#### Mobile 390px Smoke (`" + m.mode + "`)");
-              lines.push("- Home overflow: `" + (m.home?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.home?.scrollWidth ?? "n/a") + "`)");
-              lines.push("- PDP overflow: `" + (m.pdp?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.pdp?.scrollWidth ?? "n/a") + "`)");
-              lines.push("- PDP 500g click without force: `" + m.variantClickOk + "`" + (m.variantClickError ? " (" + m.variantClickError + ")" : ""));
-              lines.push("");
+            if (fs.existsSync("test-results")) {
+              const summaryFiles = fs
+                .readdirSync("test-results")
+                .filter((f) => /^mobile-smoke-summary-.+\.json$/.test(f))
+                .sort();
+              for (const file of summaryFiles) {
+                const m = JSON.parse(fs.readFileSync(path.join("test-results", file), "utf8"));
+                const armLabel = m.arm || file.replace(/^mobile-smoke-summary-|\.json$/g, "");
+                lines.push("#### Mobile 390px Smoke — `" + armLabel + "` (`" + m.mode + "`)");
+                lines.push("- Home overflow: `" + (m.home?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.home?.scrollWidth ?? "n/a") + "`)");
+                lines.push("- PDP overflow: `" + (m.pdp?.overflowPx ?? "n/a") + " px` (`scrollWidth=" + (m.pdp?.scrollWidth ?? "n/a") + "`)");
+                lines.push("- PDP 500g click without force: `" + m.variantClickOk + "`" + (m.variantClickError ? " (" + m.variantClickError + ")" : ""));
+                lines.push("");
+              }
             }
             if (fs.existsSync("test-results/a11y-summary.json")) {
               const a = JSON.parse(fs.readFileSync("test-results/a11y-summary.json", "utf8"));

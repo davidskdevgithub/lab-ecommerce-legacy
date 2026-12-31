@@ -2,9 +2,9 @@ FROM node:22-alpine AS deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
 
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/storefront/package.json ./apps/storefront/
-RUN pnpm install --filter storefront...
+RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm install --frozen-lockfile --filter storefront...
 
 FROM node:22-alpine AS builder
 WORKDIR /app
