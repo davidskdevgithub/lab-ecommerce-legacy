@@ -16,6 +16,7 @@ import {
   buildByVariantSummary,
   isRumUrl,
   normalizeExpVariantMode,
+  resolveEffectiveBrowserIterations,
   resolveIterationExpVariant,
   summarizeBrowserIterations,
 } from "../../experiments.ts";
@@ -213,13 +214,13 @@ export async function runBrowserSimulation(
   opts: BrowserRunOptions = {},
   signal?: AbortSignal
 ): Promise<BrowserRunSummary> {
-  const iterations = Math.min(Math.max(1, opts.iterations ?? 2), 20);
+  const expVariantMode = normalizeExpVariantMode(opts.expVariant ?? cfg.defaultExpVariant);
+  const iterations = resolveEffectiveBrowserIterations(opts.iterations, expVariantMode);
   const concurrency = Math.min(Math.max(1, opts.concurrency ?? 1), Math.max(1, cfg.maxBrowserConcurrency));
   const networkProfile: NetworkProfile = opts.networkProfile ?? "4g";
   const cpuSlowdownRate = Math.min(Math.max(1, opts.cpuSlowdownRate ?? 4), 6);
   const device: DeviceProfile = opts.device ?? "desktop";
   const scenario: BrowserScenario = opts.scenario ?? "happy-path";
-  const expVariantMode = normalizeExpVariantMode(opts.expVariant ?? cfg.defaultExpVariant);
   const storefrontUrl = (opts.storefrontUrl || cfg.storefrontUrl).replace(/\/$/, "");
   const completeCheckout = opts.completeCheckout ?? true;
 
