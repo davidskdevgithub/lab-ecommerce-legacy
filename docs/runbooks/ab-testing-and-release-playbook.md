@@ -83,7 +83,7 @@ DEFAULT_EXP_VARIANT=ab    # en traffic-simulator
 ```
 Qué sucede automáticamente:
 - **Usuarios reales:** `middleware.ts` asigna `control`/`treatment` `50/50` determinista vía cookie `exp_variant` (`fnv1a32(exp_sid + ":" + EXP_ACTIVE)`).
-- **Tráfico sintético 24/7:** `traffic-simulator` alterna iteración impar = `control` y par = `treatment` dentro del mismo run (neutralizando estacionalidad intradía) enviando `x-exp-variant` + `x-synthetic-traffic-key`, y guarda `exp_variant` en SQLite.
+- **Tráfico sintético 24/7:** `traffic-simulator` alterna iteración impar = `control` y par = `treatment` dentro del mismo run (neutralizando estacionalidad intradía) enviando `x-exp-variant` + `x-synthetic-traffic-key`, y guarda `exp_variant` en SQLite. En modo `ab`, los runs con `iterations` impar (p. ej. `iterations: 1` de las Scheduled Tasks recurrentes) se redondean automáticamente al par superior (`1 → 2`) para garantizar al menos un par completo `control` + `treatment` por disparo sin editar los crons de Coolify.
 
 #### Paso 3 — Monitoreo In-Flight y Kill-Switch
 Revisar durante la ventana (primeros 30 min, 6h, 24h):

@@ -23,6 +23,34 @@ export function normalizeExpVariantMode(raw: unknown): ExpVariantMode {
 }
 
 /**
+ * Resolves the effective iteration count for a browser simulation run.
+ * In paired A/B mode ("ab"), the minimum unit is one control+treatment pair,
+ * so odd counts (such as Coolify's 1-iteration recurring cron triggers) are
+ * rounded up to the next even number within [1, maxIterations] to guarantee
+ * a true temporally-paired 50/50 split inside every run.
+ */
+export function resolveEffectiveBrowserIterations(
+  requested: number | undefined,
+  mode: ExpVariantMode,
+  defaultIterations = 2,
+  maxIterations = 20
+): number {
+  const clampedMax = Math.max(2, Math.floor(maxIterations));
+  const raw =
+    typeof requested === "number" && Number.isFinite(requested)
+      ? Math.floor(requested)
+      : defaultIterations;
+  const clamped = Math.min(Math.max(1, raw), clampedMax);
+  if (mode !== "ab") {
+    return clamped;
+  }
+  if (clamped % 2 === 1) {
+    return clamped + 1 <= clampedMax ? clamped + 1 : Math.max(2, clamped - 1);
+  }
+  return clamped;
+}
+
+/**
  * Resolves the concrete experiment variant for a 1-indexed iteration/request:
  * - "none" -> "none"
  * - "control" | "treatment" -> forced arm

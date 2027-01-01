@@ -5,6 +5,7 @@ import {
   buildByVariantSummary,
   isRumUrl,
   normalizeExpVariantMode,
+  resolveEffectiveBrowserIterations,
   resolveIterationExpVariant,
   summarizeBrowserIterations,
 } from "./experiments.ts";
@@ -64,6 +65,29 @@ describe("traffic-simulator experiments — mode normalization & A/B alternation
     expect(resolveIterationExpVariant("none", 2)).toBe("none");
     expect(resolveIterationExpVariant("control", 2)).toBe("control");
     expect(resolveIterationExpVariant("treatment", 1)).toBe("treatment");
+  });
+
+  it("rounds odd browser iterations up to a complete control+treatment pair in ab mode only", () => {
+    // Paired A/B mode: odd counts expand to complete pairs (1->2, 3->4, 19->20), capped at 20
+    expect(resolveEffectiveBrowserIterations(1, "ab")).toBe(2);
+    expect(resolveEffectiveBrowserIterations(2, "ab")).toBe(2);
+    expect(resolveEffectiveBrowserIterations(3, "ab")).toBe(4);
+    expect(resolveEffectiveBrowserIterations(4, "ab")).toBe(4);
+    expect(resolveEffectiveBrowserIterations(19, "ab")).toBe(20);
+    expect(resolveEffectiveBrowserIterations(20, "ab")).toBe(20);
+    expect(resolveEffectiveBrowserIterations(25, "ab")).toBe(20);
+    expect(resolveEffectiveBrowserIterations(undefined, "ab")).toBe(2);
+    expect(resolveEffectiveBrowserIterations(0, "ab")).toBe(2);
+    // Odd maxIterations fallback still guarantees an even pair <= max
+    expect(resolveEffectiveBrowserIterations(5, "ab", 2, 5)).toBe(4);
+
+    // Non-A/B modes preserve requested counts untouched (within [1, 20])
+    for (const mode of ["none", "control", "treatment"] as const) {
+      expect(resolveEffectiveBrowserIterations(1, mode)).toBe(1);
+      expect(resolveEffectiveBrowserIterations(3, mode)).toBe(3);
+      expect(resolveEffectiveBrowserIterations(undefined, mode)).toBe(2);
+      expect(resolveEffectiveBrowserIterations(25, mode)).toBe(20);
+    }
   });
 });
 
