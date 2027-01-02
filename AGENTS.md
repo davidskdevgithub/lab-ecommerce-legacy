@@ -26,7 +26,7 @@ Guía operativa y guardrails de ingeniería para agentes de IA y desarrolladores
   - Validar/buildear para Coolify: `docker compose -f docker-compose.yml config -q && docker compose -f docker-compose.yml build`
   - Levantar con puertos locales (`docker-compose.override.yml`) y correr E2E: `docker compose up -d --no-build postgres api storefront && BASE_URL=http://localhost:3000 API_URL=http://localhost:8080 pnpm test:e2e && docker compose down -v --remove-orphans`
   - *Nota CORS y puertos:* usar `http://localhost:3000` (no `127.0.0.1:3000`) para coincidir con `CORS_ALLOWED_ORIGIN` en `.env.example`. Si el puerto host `5432` está ocupado por otro Postgres local, mapear solo `3000`/`8080`/`3001` (el resto habla con `postgres:5432` por la red interna de Compose).
-  - Flags de promoción de gates: `ENFORCE_MOBILE_SMOKE=1` (**activo en CI desde `FE-01` / M1**), `ENFORCE_A11Y_GATE=1` (desde `FE-08`).
+  - Flags de promoción de gates: `ENFORCE_MOBILE_SMOKE=1` (**activo en CI desde `FE-01` / M1**), `ENFORCE_A11Y_GATE=1` (**activo en CI desde `FE-08` / M3**, corriendo sobre `treatment-cwv_v1` mientras existan los 6 archivos `control` de M2).
 - **MCP Observabilidad:** `pnpm mcp:check` (puente hacia Grafana Cloud definido en `.mcp.json`)
 
 ---
@@ -50,6 +50,7 @@ Cualquier cambio propuesto o implementado debe respetar estas reglas sin excepci
 4. **Arquitectura Frontend & WCAG 2.2 AA ([ADR 0003](docs/adr/0003-frontend-architecture-and-design-system.md)):**
    - Usar **CSS Modules + Design Tokens CSS nativos (`@layer`)**; **prohibido** agregar colores hexadecimales inline en componentes migrados.
    - Todo par de color de texto normal debe cumplir `≥ 4.5:1` (y controles/focus ring `≥ 3.0:1`), verificado por test unitario en CI.
+   - Marcar superficies oscuras con `data-surface="dark"` para activar `--color-focus-ring-on-dark` (`>= 3:1` SC 1.4.11) y preferir imports por submódulo desde `src/design-system/*` (ej. `design-system/Button`, `FormField`, `PillRadioGroup`) en rutas sin dialog para evitar arrastrar `@radix-ui/react-dialog` al bundle.
    - Usar HTML semántico nativo (`<Link>`, `<button>`, `<fieldset>`/`<input type="radio">`, `<label>`) y reservar `@radix-ui/react-dialog` para overlays complejos (`Sidecart` y mobile nav drawer).
    - Minimizar `'use client'`: Server Components por defecto + Client Islands mínimas.
    - Todo código nuevo o reescrito en `apps/storefront` se escribe en **TypeScript estricto** (`.ts`/`.tsx`).
