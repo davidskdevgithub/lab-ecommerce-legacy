@@ -7,12 +7,16 @@
     --palette-cream-100: #f8f6f2;
     --palette-cream-200: #f3eee7;
     --palette-cream-300: #e6dfd6;
+    --palette-taupe-300: #c4b8ac;
     --palette-taupe-500: #8c7f72;
     --palette-taupe-700: #665c53;
     --palette-espresso-700: #4a4038;
+    --palette-espresso-800: #2c241f;
     --palette-espresso-900: #1f1916;
+    --palette-amber-300: #d9a46c;
     --palette-roast-600: #7c4a21;
     --palette-roast-700: #5c4128;
+    --palette-crimson-50: #fdf2f1;
     --palette-crimson-700: #9c2b23;
 
     /* Semantic color tokens (WCAG 2.2 AA verified: text >= 4.5:1, focus/UI >= 3.0:1) */
@@ -25,11 +29,16 @@
     --color-text-secondary: var(--palette-espresso-700);
     --color-text-muted: var(--palette-taupe-700);
     --color-text-on-dark: var(--palette-cream-100);
+    --color-text-muted-on-dark: var(--palette-taupe-300);
     --color-surface-dark: var(--palette-espresso-900);
+    --color-surface-dark-elevated: var(--palette-espresso-800);
     --color-border-dark: var(--palette-espresso-700);
+    --color-border-on-dark: var(--palette-taupe-500);
     --color-accent: var(--palette-roast-700);
     --color-danger: var(--palette-crimson-700);
+    --color-danger-bg: var(--palette-crimson-50);
     --color-focus-ring: var(--palette-roast-600);
+    --color-focus-ring-on-dark: var(--palette-amber-300);
     --color-overlay: rgba(20, 15, 12, 0.48);
     --color-hero-scrim: rgba(31, 25, 22, 0.56);
 
@@ -53,5 +62,31 @@
 @layer base {
   html {
     scroll-padding-top: var(--scroll-offset);
+  }
+
+  :where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :where([data-surface="dark"], .site-footer, .promo-top-bar, .hero-section)
+    :where(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline-color: var(--color-focus-ring-on-dark);
   }
 }
