@@ -1,0 +1,133 @@
+@layer components {
+  .footer {
+    background: var(--color-surface-dark);
+    color: var(--color-text-on-dark);
+    border-top: 1px solid var(--color-border-dark);
+    padding: 48px 24px;
+    margin-top: 64px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1.5fr;
+    gap: 32px;
+  }
+
+  .column {
+    min-width: 0;
+  }
+
+  .brand {
+    margin: 0 0 10px;
+    font-family: var(--font-serif);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: 0.1em;
+    color: var(--color-text-on-dark);
+  }
+
+  .description {
+    margin: 0;
+    color: var(--color-text-muted-on-dark);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .columnTitle {
+    margin: 0 0 12px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-text-on-dark);
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .navLink {
+    color: var(--color-text-muted-on-dark);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    text-decoration: none;
+    padding: 4px 0;
+    border-bottom: 1px solid transparent;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .navLink:hover {
+    color: var(--color-text-on-dark);
+    border-bottom-color: var(--color-border-on-dark);
+  }
+
+  .navLink:focus-visible {
+    outline: 2px solid var(--color-focus-ring-on-dark);
+    outline-offset: 2px;
+  }
+
+  .benefitList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--color-text-muted-on-dark);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .newsletterForm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .newsletterField {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .newsletterSubmit {
+    flex: 0 0 auto;
+  }
+
+  .feedback {
+    color: var(--color-text-muted-on-dark);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .feedback:not(:empty) {
+    margin-top: 8px;
+  }
+
+  @media (max-width: 960px) {
+    .inner {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 28px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .footer {
+      padding: 36px 16px;
+      margin-top: 48px;
+    }
+  }
+}

@@ -193,7 +193,7 @@ export default function Header() {
             type="button"
             className={styles.iconBtn}
             data-testid="header-cart-button"
-            onClick={openCart}
+            onClick={(e) => openCart(e.currentTarget)}
           >
             <span className={styles.srOnly}>Open shopping bag, </span>
             <span aria-hidden="true">🛒</span>

@@ -137,7 +137,11 @@ function SearchInner({ cwvTreatment }: SearchClientProps) {
           cwvTreatment ? (
             <div className={styles.resultsGrid}>
               {results.map((product) => (
-                <ProductCardV1 key={product.id} product={product} />
+                <ProductCardV1
+                  key={product.id}
+                  product={product}
+                  headingLevel="h2"
+                />
               ))}
             </div>
           ) : (

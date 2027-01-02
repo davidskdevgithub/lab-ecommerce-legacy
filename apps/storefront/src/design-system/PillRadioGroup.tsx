@@ -20,6 +20,7 @@ export interface PillRadioGroupProps<T extends string = string> {
   onChange: (value: T) => void;
   layout?: "pills" | "stacked";
   legendHidden?: boolean;
+  allowReselect?: boolean;
   className?: string;
 }
 
@@ -38,6 +39,7 @@ export function PillRadioGroup<T extends string = string>({
   onChange,
   layout = "pills",
   legendHidden = false,
+  allowReselect = false,
   className,
 }: PillRadioGroupProps<T>) {
   const groupId = useId();
@@ -83,6 +85,11 @@ export function PillRadioGroup<T extends string = string>({
                 disabled={option.disabled}
                 onChange={() => {
                   if (!option.disabled) {
+                    onChange(option.value);
+                  }
+                }}
+                onClick={() => {
+                  if (allowReselect && isSelected && !option.disabled) {
                     onChange(option.value);
                   }
                 }}
