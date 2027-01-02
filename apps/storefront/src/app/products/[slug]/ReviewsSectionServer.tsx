@@ -38,7 +38,7 @@ export default async function ReviewsSectionServer({
         </h2>
         {reviewCount > 0 ? (
           <div className={styles.ratingSummary}>
-            Average rating: ★ {ratingAvg} / 5
+            Average rating: <span aria-hidden="true">★</span> {ratingAvg} / 5
           </div>
         ) : null}
       </div>
@@ -53,7 +53,7 @@ export default async function ReviewsSectionServer({
             >
               <div className={styles.reviewHeader}>
                 <strong>{rev.title}</strong>
-                <span aria-label={`${rev.rating} out of 5 stars`}>
+                <span role="img" aria-label={`${rev.rating} out of 5 stars`}>
                   {"★".repeat(Math.max(0, Math.min(5, rev.rating)))}
                 </span>
               </div>

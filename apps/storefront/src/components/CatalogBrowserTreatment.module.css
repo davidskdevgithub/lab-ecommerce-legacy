@@ -205,7 +205,10 @@
 
   .filterChip {
     width: auto;
-    border-color: var(--color-border);
+  }
+
+  .filterChip:not(.filterChipActive) {
+    border-color: var(--color-border-strong);
   }
 
   .grid {

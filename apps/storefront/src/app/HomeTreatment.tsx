@@ -59,7 +59,7 @@ export default async function HomeTreatment({
 
   return (
     <div>
-      <section className={styles.heroSection}>
+      <section className={styles.heroSection} data-surface="dark">
         <Image
           src="/images/hero-roastery.png"
           alt="Small-batch specialty coffee roasting at Roastery"
@@ -102,7 +102,7 @@ export default async function HomeTreatment({
                 <div className={styles.categoryImageWrap}>
                   <Image
                     src={cat.hero_image}
-                    alt={cat.name}
+                    alt=""
                     fill
                     sizes="(max-width: 767px) 50vw, (max-width: 1024px) 33vw, 16vw"
                     className={styles.categoryImage}

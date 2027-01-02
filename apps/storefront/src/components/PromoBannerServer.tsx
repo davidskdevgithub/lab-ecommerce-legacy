@@ -28,7 +28,11 @@ export default async function PromoBannerServer({
   if (!banner) return null;
 
   return (
-    <div className={styles.bar} data-testid="promo-top-bar">
+    <div
+      className={styles.bar}
+      data-surface="dark"
+      data-testid="promo-top-bar"
+    >
       <strong className={styles.title}>{banner.title}</strong>
       {banner.promo_code ? (
         <span className={styles.code}> — Code: {banner.promo_code}</span>

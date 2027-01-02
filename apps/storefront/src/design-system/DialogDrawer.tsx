@@ -15,6 +15,8 @@ export interface DialogDrawerProps {
   closeTestId?: string;
   contentTestId?: string;
   trigger?: ReactElement;
+  returnFocusTo?: () => HTMLElement | null;
+  onCloseAutoFocus?: (event: Event) => void;
   footer?: ReactNode;
   children: ReactNode;
   contentClassName?: string;
@@ -36,6 +38,8 @@ export function DialogDrawer({
   closeTestId,
   contentTestId,
   trigger,
+  returnFocusTo,
+  onCloseAutoFocus,
   footer,
   children,
   contentClassName,
@@ -51,6 +55,7 @@ export function DialogDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay} />
         <Dialog.Content
+          aria-modal="true"
           className={joinClassNames(
             styles.content,
             side === "left" ? styles.sideLeft : styles.sideRight,
@@ -58,6 +63,19 @@ export function DialogDrawer({
           )}
           data-testid={contentTestId}
           aria-describedby={describedBy}
+          onCloseAutoFocus={(event) => {
+            if (onCloseAutoFocus) {
+              onCloseAutoFocus(event);
+              return;
+            }
+            if (!trigger && returnFocusTo) {
+              const target = returnFocusTo();
+              if (target && target.isConnected) {
+                event.preventDefault();
+                target.focus();
+              }
+            }
+          }}
         >
           <div className={styles.header}>
             <div className={styles.headingGroup}>

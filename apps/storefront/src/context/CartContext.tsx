@@ -19,13 +19,18 @@ import type {
   UpdateCartItemPayload,
 } from "../types/api";
 
+export interface CloseCartOptions {
+  restoreFocus?: boolean;
+}
+
 export interface CartContextValue {
   cart: CartResponse;
   setCart: Dispatch<SetStateAction<CartResponse>>;
   isOpen: boolean;
   setIsOpen: Dispatch<SetStateAction<boolean>>;
-  openCart: () => void;
-  closeCart: () => void;
+  openCart: (triggerEl?: HTMLElement | null) => void;
+  closeCart: (options?: CloseCartOptions) => void;
+  consumeReturnFocusElement: () => HTMLElement | null;
   loading: boolean;
   error: string;
   cartShippingMethod: ShippingMethod;
@@ -100,6 +105,46 @@ export function CartProvider({ children }: CartProviderProps) {
 
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef<number>(0);
+  const returnFocusElRef = useRef<HTMLElement | null>(null);
+  const shouldRestoreFocusRef = useRef<boolean>(true);
+
+  function captureActiveFocusElement(
+    triggerEl?: HTMLElement | null
+  ): HTMLElement | null {
+    if (triggerEl) {
+      return triggerEl;
+    }
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      return document.activeElement;
+    }
+    return null;
+  }
+
+  function openCart(triggerEl?: HTMLElement | null) {
+    returnFocusElRef.current = captureActiveFocusElement(triggerEl);
+    shouldRestoreFocusRef.current = true;
+    setIsOpen(true);
+    trackFunnelEvent("sidecart_opened");
+  }
+
+  function closeCart(options?: CloseCartOptions) {
+    shouldRestoreFocusRef.current = options?.restoreFocus !== false;
+    setIsOpen(false);
+  }
+
+  function consumeReturnFocusElement(): HTMLElement | null {
+    const shouldRestore = shouldRestoreFocusRef.current;
+    const target = returnFocusElRef.current;
+    returnFocusElRef.current = null;
+    shouldRestoreFocusRef.current = true;
+    if (!shouldRestore) {
+      return null;
+    }
+    return target && target.isConnected ? target : null;
+  }
 
   async function refreshCart(
     shippingMethod: ShippingMethod = "standard"
@@ -153,6 +198,7 @@ export function CartProvider({ children }: CartProviderProps) {
   }, []);
 
   async function addItem(payload: AddCartItemPayload): Promise<CartResponse> {
+    const triggerEl = captureActiveFocusElement();
     setLoading(true);
     setError("");
     try {
@@ -162,6 +208,8 @@ export function CartProvider({ children }: CartProviderProps) {
       });
       setCart(data);
       setCartShippingMethod("standard");
+      returnFocusElRef.current = triggerEl;
+      shouldRestoreFocusRef.current = true;
       setIsOpen(true);
       trackFunnelEvent("add_to_cart");
       trackFunnelEvent("sidecart_opened");
@@ -260,11 +308,9 @@ export function CartProvider({ children }: CartProviderProps) {
         setCart,
         isOpen,
         setIsOpen,
-        openCart: () => {
-          setIsOpen(true);
-          trackFunnelEvent("sidecart_opened");
-        },
-        closeCart: () => setIsOpen(false),
+        openCart,
+        closeCart,
+        consumeReturnFocusElement,
         loading,
         error,
         cartShippingMethod,

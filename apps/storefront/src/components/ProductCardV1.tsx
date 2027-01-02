@@ -13,13 +13,16 @@ interface ProductCardV1Props {
   product: ProductCardItem | Product;
   imageSizes?: string;
   priority?: boolean;
+  headingLevel?: "h2" | "h3";
 }
 
 export default function ProductCardV1({
   product,
   imageSizes = "(max-width: 767px) 100vw, (max-width: 1024px) 50vw, 25vw",
   priority = false,
+  headingLevel = "h3",
 }: ProductCardV1Props) {
+  const HeadingTag = headingLevel;
   const defaultVariantId = resolveCardDefaultVariantId(
     product as ProductCardItem & Product
   );
@@ -41,7 +44,7 @@ export default function ProductCardV1({
         <div className={styles.imageWrap}>
           <Image
             src={product.image_url}
-            alt={product.name}
+            alt=""
             fill
             sizes={imageSizes}
             priority={priority}
@@ -55,9 +58,9 @@ export default function ProductCardV1({
               ? ` · ${product.roast_level} roast`
               : ""}
           </div>
-          <h3 className={styles.name} data-testid="product-card-name">
+          <HeadingTag className={styles.name} data-testid="product-card-name">
             {product.name}
-          </h3>
+          </HeadingTag>
           {subtitle ? <p className={styles.notes}>{subtitle}</p> : null}
         </div>
       </Link>

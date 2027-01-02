@@ -1,0 +1,247 @@
+@layer components {
+  .pageContainer {
+    max-width: 1240px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 36px 24px 80px;
+    box-sizing: border-box;
+  }
+
+  .kicker {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--color-text-muted);
+  }
+
+  .title {
+    font-family: var(--font-serif);
+    font-size: clamp(32px, 5vw, 42px);
+    font-weight: 500;
+    line-height: 1.1;
+    color: var(--color-text-primary);
+    margin: 6px 0 28px;
+  }
+
+  .confirmTitle {
+    font-family: var(--font-serif);
+    font-size: clamp(30px, 5vw, 40px);
+    font-weight: 500;
+    line-height: 1.1;
+    color: var(--color-text-primary);
+    margin: 8px 0 12px;
+  }
+
+  .confirmCard {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+
+  .confirmCopy {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--color-text-secondary);
+    margin: 0 0 20px;
+  }
+
+  .confirmSummary {
+    border-top: 1px solid var(--color-border);
+    padding-top: 16px;
+    margin-bottom: 20px;
+  }
+
+  .emptyCard {
+    text-align: center;
+    padding: 48px 24px;
+  }
+
+  .emptyCopy {
+    margin: 0 0 18px;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    color: var(--color-text-secondary);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    gap: 36px;
+    align-items: start;
+  }
+
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    padding: 24px;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .sectionHeading {
+    font-family: var(--font-serif);
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--color-text-primary);
+    margin: 0 0 16px;
+  }
+
+  .formGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .fullWidth {
+    grid-column: 1 / -1;
+  }
+
+  .promoRow {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .promoInput {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .promoApplyBtn {
+    flex-shrink: 0;
+  }
+
+  .promoStatus {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+  }
+
+  .promoStatus:not(:empty) {
+    margin-top: 8px;
+  }
+
+  .promoError {
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-left: 2px solid var(--color-danger);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  .sectionBlock {
+    margin-top: 24px;
+  }
+
+  .errorAlert {
+    margin-top: 16px;
+    padding: 10px 12px;
+    border-left: 2px solid var(--color-danger);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    font-weight: 500;
+  }
+
+  .submitBtn {
+    margin-top: 22px;
+  }
+
+  .summaryItems {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+  }
+
+  .summaryItem {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--color-border);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .summaryItemInfo {
+    min-width: 0;
+  }
+
+  .summaryItemName {
+    font-weight: 500;
+    color: var(--color-text-primary);
+    overflow-wrap: break-word;
+  }
+
+  .summaryItemMeta {
+    color: var(--color-text-muted);
+    margin-top: 2px;
+  }
+
+  .summaryItemPrice {
+    font-weight: 500;
+    color: var(--color-text-primary);
+    white-space: nowrap;
+  }
+
+  .summaryRow {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--color-text-primary);
+    margin-bottom: 6px;
+  }
+
+  .summaryDiscount {
+    color: var(--color-accent);
+  }
+
+  .summaryTotal {
+    font-size: 16px;
+    font-weight: 600;
+    border-top: 1px solid var(--color-border);
+    padding-top: 10px;
+    margin-top: 10px;
+    margin-bottom: 0;
+  }
+
+  @media (max-width: 960px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .pageContainer {
+      padding: 24px 16px 56px;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .card {
+      padding: 18px 16px;
+    }
+
+    .formGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

@@ -44,7 +44,7 @@
   aspect-ratio: 1 / 1;
   width: 100%;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   background: var(--color-surface-subtle);
   cursor: pointer;
   overflow: hidden;
@@ -123,91 +123,23 @@
   margin-bottom: 20px;
 }
 
-.variantLabel {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--color-text-muted);
-  margin-bottom: 8px;
-}
-
-.variantPills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.variantPill {
-  padding: 9px 14px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  cursor: pointer;
-  scroll-margin-top: var(--scroll-offset);
-}
-
-.variantPill:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.variantPillSelected {
-  background: var(--color-text-primary);
-  color: var(--color-text-on-dark);
-  border-color: var(--color-text-primary);
-}
-
-.purchaseBox {
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface);
+.purchaseSection {
   margin: 20px 0;
 }
 
-.purchaseOptionGroup {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.purchaseOptionGroup:last-child {
-  border-bottom: none;
-}
-
-.purchaseOptionActive {
-  background: var(--color-surface-subtle);
-}
-
-.purchaseOptionButton {
-  width: 100%;
-  padding: 14px 16px;
-  background: transparent;
-  border: none;
-  color: var(--color-text-primary);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
+.purchaseOptionRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  font-weight: 500;
-  scroll-margin-top: var(--scroll-offset);
-}
-
-.purchaseOptionButton:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
+  width: 100%;
 }
 
 .intervalBox {
-  padding: 0 16px 14px;
-}
-
-.intervalLabel {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  margin-bottom: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
 }
 
 .inventorySlot {
@@ -247,13 +179,18 @@
 }
 
 .qtyButton {
-  padding: 6px 12px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
   background: transparent;
   border: none;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
   font-size: 15px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   scroll-margin-top: var(--scroll-offset);
 }
 
@@ -304,13 +241,20 @@
 .statusMessage {
   font-size: 13px;
   color: var(--color-accent);
+}
+
+.statusMessage:not(:empty) {
   margin-top: 8px;
 }
 
 .statusError {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--color-danger);
+  background: var(--color-danger-bg);
   font-size: 13px;
   color: var(--color-danger);
-  margin-top: 8px;
+  font-weight: 500;
 }
 
 .specs {

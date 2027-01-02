@@ -1,0 +1,310 @@
+@layer components {
+  .progress {
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-text-secondary);
+  }
+
+  .progressShipping {
+    margin: 0;
+    color: var(--color-text-primary);
+  }
+
+  .progressBundlePending {
+    margin: 4px 0 0;
+    color: var(--color-text-muted);
+  }
+
+  .progressBundleActive {
+    margin: 4px 0 0;
+    color: var(--color-accent);
+    font-weight: 500;
+  }
+
+  .emptyState {
+    padding: 40px 0;
+    text-align: center;
+    color: var(--color-text-muted);
+    font-family: var(--font-sans);
+    font-size: 14px;
+  }
+
+  .emptyMessage {
+    margin: 0 0 16px;
+    color: var(--color-text-secondary);
+  }
+
+  .itemList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .item {
+    display: flex;
+    gap: 14px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .item:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .itemImage {
+    width: 68px;
+    height: 68px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+  }
+
+  .itemContent {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .itemHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .itemName {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 14px;
+    line-height: 1.35;
+    color: var(--color-text-primary);
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  .removeBtn {
+    flex-shrink: 0;
+    min-width: 36px;
+    min-height: 36px;
+    margin: -6px -6px 0 0;
+    padding: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .removeBtn:not(:disabled):hover {
+    color: var(--color-text-primary);
+    background: var(--color-surface-subtle);
+    border-color: var(--color-border-strong);
+  }
+
+  .removeBtn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
+  .removeBtn:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .itemVariant {
+    margin: 2px 0 0;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+  }
+
+  .subBadge {
+    margin: 4px 0 0;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-accent);
+    font-weight: 500;
+  }
+
+  .subSwitchBtn {
+    margin-top: 6px;
+    padding: 4px 0;
+    background: transparent;
+    border: none;
+    color: var(--color-accent);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .subSwitchBtn:not(:disabled):hover {
+    color: var(--color-text-primary);
+  }
+
+  .subSwitchBtn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
+  .subSwitchBtn:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .itemControls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .qtyControl {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface);
+  }
+
+  .qtyBtn {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease;
+  }
+
+  .qtyBtn:not(:disabled):hover {
+    background: var(--color-surface-subtle);
+  }
+
+  .qtyBtn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
+  .qtyBtn:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .qtyVal {
+    min-width: 28px;
+    padding: 0 6px;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-primary);
+  }
+
+  .itemPrice {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-primary);
+  }
+
+  .promoForm {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .promoField {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .promoApplyBtn {
+    flex-shrink: 0;
+  }
+
+  .promoStatus {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+  }
+
+  .promoStatus:not(:empty) {
+    margin-bottom: 10px;
+  }
+
+  .promoError {
+    margin-bottom: 10px;
+    padding: 6px 10px;
+    border-left: 2px solid var(--color-danger);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  .summaryList {
+    margin: 0;
+    padding: 0;
+  }
+
+  .summaryRow {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--color-text-primary);
+    margin-bottom: 6px;
+  }
+
+  .summaryDiscount {
+    color: var(--color-accent);
+  }
+
+  .summaryTotal {
+    font-size: 16px;
+    font-weight: 600;
+    border-top: 1px solid var(--color-border);
+    padding-top: 10px;
+    margin-top: 10px;
+    margin-bottom: 0;
+  }
+
+  .checkoutCta {
+    margin-top: 14px;
+  }
+}

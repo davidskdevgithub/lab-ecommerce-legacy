@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState, type ReactNode } from "react";
 import { useCart } from "../../../context/CartContext";
+import { PillRadioGroup } from "../../../design-system/PillRadioGroup";
 import { formatMoney } from "../../../lib/api";
 import { runHeavyVariantRecalculation } from "../../../lib/legacySlowWork";
 import { calculatePdpOffer } from "../../../lib/pricing";
@@ -253,165 +254,127 @@ export default function PdpInteractiveIsland({
 
         {product.product_type === "coffee" && uniqueWeights.length > 0 ? (
           <>
+            {/* allowReselect preserves M2 pdp_rsc repeat-selection benchmark parity */}
             <div className={styles.variantSection}>
-              <div className={styles.variantLabel}>Bag Weight</div>
-              <div className={styles.variantPills}>
-                {uniqueWeights.map((w) => {
-                  const isSelected = selectedWeight === w;
-                  return (
-                    <button
-                      key={w}
-                      type="button"
-                      aria-pressed={isSelected}
-                      className={
-                        isSelected
-                          ? `${styles.variantPill} ${styles.variantPillSelected}`
-                          : styles.variantPill
-                      }
-                      data-testid={`pdp-weight-option-${w}`}
-                      onClick={() => selectWeight(w)}
-                    >
-                      {w >= 1000 ? "1kg" : `${w}g`}
-                    </button>
-                  );
-                })}
-              </div>
+              <PillRadioGroup<string>
+                legend="Bag Weight"
+                name="pdp-bag-weight"
+                allowReselect
+                value={selectedWeight !== null ? String(selectedWeight) : null}
+                onChange={(val) => selectWeight(Number(val))}
+                options={uniqueWeights.map((w) => ({
+                  value: String(w),
+                  label: w >= 1000 ? "1kg" : `${w}g`,
+                  testId: `pdp-weight-option-${w}`,
+                }))}
+              />
             </div>
 
             {uniqueGrinds.length > 0 ? (
               <div className={styles.variantSection}>
-                <div className={styles.variantLabel}>Grind Type</div>
-                <div className={styles.variantPills}>
-                  {uniqueGrinds.map((g) => {
-                    const isSelected = selectedGrind === g;
-                    return (
-                      <button
-                        key={g}
-                        type="button"
-                        aria-pressed={isSelected}
-                        className={
-                          isSelected
-                            ? `${styles.variantPill} ${styles.variantPillSelected}`
-                            : styles.variantPill
-                        }
-                        data-testid={`pdp-grind-option-${g}`}
-                        onClick={() => selectGrind(g)}
-                      >
-                        {getGrindLabel(g)}
-                      </button>
-                    );
-                  })}
-                </div>
+                <PillRadioGroup<string>
+                  legend="Grind Type"
+                  name="pdp-grind-type"
+                  allowReselect
+                  value={selectedGrind}
+                  onChange={selectGrind}
+                  options={uniqueGrinds.map((g) => ({
+                    value: g,
+                    label: getGrindLabel(g),
+                    testId: `pdp-grind-option-${g}`,
+                  }))}
+                />
               </div>
             ) : null}
           </>
         ) : variants.length > 0 ? (
           <div className={styles.variantSection}>
-            <div className={styles.variantLabel}>Option</div>
-            <div className={styles.variantPills}>
-              {variants.map((v) => {
-                const isSelected = selectedVariant?.id === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={
-                      isSelected
-                        ? `${styles.variantPill} ${styles.variantPillSelected}`
-                        : styles.variantPill
-                    }
-                    data-testid={`pdp-variant-option-${v.id}`}
-                    onClick={() => selectDirectVariant(v)}
-                  >
-                    {v.label}
-                  </button>
-                );
-              })}
-            </div>
+            <PillRadioGroup<string>
+              legend="Option"
+              name="pdp-variant-option"
+              allowReselect
+              value={selectedVariant ? String(selectedVariant.id) : null}
+              onChange={(val) => {
+                const match = variants.find((v) => String(v.id) === val);
+                if (match) {
+                  selectDirectVariant(match);
+                }
+              }}
+              options={variants.map((v) => ({
+                value: String(v.id),
+                label: v.label,
+                testId: `pdp-variant-option-${v.id}`,
+              }))}
+            />
           </div>
         ) : null}
 
         {product.is_subscribable ? (
-          <div className={styles.purchaseBox}>
-            <div
-              className={
-                purchaseType === "one_time"
-                  ? `${styles.purchaseOptionGroup} ${styles.purchaseOptionActive}`
-                  : styles.purchaseOptionGroup
-              }
-            >
-              <button
-                type="button"
-                aria-pressed={purchaseType === "one_time"}
-                className={styles.purchaseOptionButton}
-                data-testid="pdp-purchase-option-one_time"
-                onClick={() => selectPurchaseType("one_time")}
-              >
-                <span>One-time purchase</span>
-                <span>{formatMoney(baseUnitPriceCents)}</span>
-              </button>
-            </div>
+          <div className={styles.purchaseSection}>
+            <PillRadioGroup<PurchaseType>
+              legend="Purchase Option"
+              name="pdp-purchase-option"
+              layout="stacked"
+              allowReselect
+              value={purchaseType}
+              onChange={selectPurchaseType}
+              options={[
+                {
+                  value: "one_time",
+                  testId: "pdp-purchase-option-one_time",
+                  label: (
+                    <span className={styles.purchaseOptionRow}>
+                      <span>One-time purchase</span>
+                      <span>{formatMoney(baseUnitPriceCents)}</span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "subscription",
+                  testId: "pdp-purchase-option-subscription",
+                  label: (
+                    <span className={styles.purchaseOptionRow}>
+                      <span>Subscribe &amp; Save {subscriptionDiscountPct}%</span>
+                      <span>{formatMoney(subscriptionUnitPriceCents)}</span>
+                    </span>
+                  ),
+                },
+              ]}
+            />
 
-            <div
-              className={
-                purchaseType === "subscription"
-                  ? `${styles.purchaseOptionGroup} ${styles.purchaseOptionActive}`
-                  : styles.purchaseOptionGroup
-              }
-            >
-              <button
-                type="button"
-                aria-pressed={purchaseType === "subscription"}
-                className={styles.purchaseOptionButton}
-                data-testid="pdp-purchase-option-subscription"
-                onClick={() => selectPurchaseType("subscription")}
-              >
-                <span>Subscribe &amp; Save {subscriptionDiscountPct}%</span>
-                <span>{formatMoney(subscriptionUnitPriceCents)}</span>
-              </button>
-
-              {purchaseType === "subscription" ? (
-                <div className={styles.intervalBox}>
-                  <div className={styles.intervalLabel}>Delivery frequency:</div>
-                  <div className={styles.variantPills}>
-                    {[2, 4, 6].map((wks) => {
-                      const isSelected = intervalWeeks === wks;
-                      return (
-                        <button
-                          key={wks}
-                          type="button"
-                          aria-pressed={isSelected}
-                          className={
-                            isSelected
-                              ? `${styles.variantPill} ${styles.variantPillSelected}`
-                              : styles.variantPill
-                          }
-                          data-testid={`pdp-interval-option-${wks}`}
-                          onClick={() => setIntervalWeeks(wks)}
-                        >
-                          Every {wks} weeks
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            {purchaseType === "subscription" ? (
+              <div className={styles.intervalBox}>
+                <PillRadioGroup<string>
+                  legend="Delivery frequency"
+                  name="pdp-delivery-interval"
+                  value={String(intervalWeeks)}
+                  onChange={(val) => setIntervalWeeks(Number(val))}
+                  options={[2, 4, 6].map((wks) => ({
+                    value: String(wks),
+                    label: `Every ${wks} weeks`,
+                    testId: `pdp-interval-option-${wks}`,
+                  }))}
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
         <div className={styles.inventorySlot}>{inventorySlot}</div>
 
         <div className={styles.actionsRow}>
-          <div className={styles.qtyControl}>
+          <div
+            className={styles.qtyControl}
+            role="group"
+            aria-label="Quantity"
+          >
             <button
               type="button"
               aria-label="Decrease quantity"
               className={styles.qtyButton}
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
             >
-              -
+              <span aria-hidden="true">−</span>
             </button>
             <span className={styles.qtyVal} aria-live="polite">
               {quantity}
@@ -422,7 +385,7 @@ export default function PdpInteractiveIsland({
               className={styles.qtyButton}
               onClick={() => setQuantity((q) => q + 1)}
             >
-              +
+              <span aria-hidden="true">+</span>
             </button>
           </div>
 
@@ -447,14 +410,15 @@ export default function PdpInteractiveIsland({
           </div>
         ) : null}
 
-        {statusMessage ? (
-          <div
-            role="status"
-            className={statusIsError ? styles.statusError : styles.statusMessage}
-          >
+        {statusIsError && statusMessage ? (
+          <div role="alert" className={styles.statusError}>
             {statusMessage}
           </div>
         ) : null}
+
+        <div role="status" aria-live="polite" className={styles.statusMessage}>
+          {!statusIsError && statusMessage ? statusMessage : null}
+        </div>
 
         <div className={styles.specs}>
           {product.region ? (

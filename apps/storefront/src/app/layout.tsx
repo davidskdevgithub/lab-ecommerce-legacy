@@ -80,6 +80,13 @@ export default async function RootLayout({ children }: RootLayoutProps) {
         />
       </head>
       <body className={isCwvTreatment ? layoutStyles.treatmentBody : undefined}>
+        <a
+          href="#main-content"
+          className={layoutStyles.skipLink}
+          data-testid="skip-to-main"
+        >
+          Skip to main content
+        </a>
         <RumProvider />
         <CartProvider>
           {isCwvTreatment ? (
@@ -89,7 +96,9 @@ export default async function RootLayout({ children }: RootLayoutProps) {
             <PromoBanner />
           )}
           <Header />
-          <main>{children}</main>
+          <main id="main-content" tabIndex={-1}>
+            {children}
+          </main>
           <Footer />
           <Sidecart />
         </CartProvider>
