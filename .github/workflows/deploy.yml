@@ -205,15 +205,15 @@ jobs:
             "http://127.0.0.1:3000/_next/image?url=%2Fimages%2Fhero-roastery.png&w=640&q=75"
           pnpm exec playwright test e2e/smoke.desktop.spec.ts e2e/smoke.mobile.spec.ts --output=test-results/blocking-treatment
 
-      # Diagnostic until FE-08 sets ENFORCE_A11Y_GATE=1
-      - name: Run WCAG 2.2 AA Baseline Scan (diagnostic until FE-08)
-        continue-on-error: true
+      # Blocking WCAG 2.2 AA gate (FE-08); depends on the cwv_v1 treatment containers recreated by the previous step
+      - name: Run WCAG 2.2 AA Gate (blocking — FE-08)
         env:
           BASE_URL: http://localhost:3000
           API_URL: http://localhost:8080
           SYNTHETIC_TRAFFIC_KEY: dev-synthetic-key-change-me
-          PLAYWRIGHT_HTML_REPORT: playwright-report/diagnostic
-        run: pnpm exec playwright test e2e/a11y.wcag.spec.ts --output=test-results/diagnostic
+          ENFORCE_A11Y_GATE: "1"
+          PLAYWRIGHT_HTML_REPORT: playwright-report/blocking-a11y
+        run: pnpm exec playwright test e2e/a11y.wcag.spec.ts --output=test-results/blocking-a11y
 
       - name: Publish E2E & Baseline Summary
         if: always()
