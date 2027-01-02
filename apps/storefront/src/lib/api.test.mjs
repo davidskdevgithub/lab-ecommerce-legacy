@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clientApiFetch, serverApiGet } from "./api.js";
+import { clientApiFetch, serverApiGet } from "./api.ts";
 
-describe("api.js — x-exp-variant propagation & zero-preflight guard", () => {
+describe("api.ts — x-exp-variant propagation & zero-preflight guard", () => {
   it("omits x-exp-variant on clientApiFetch when variant is none (no extra CORS preflight)", async () => {
     const prevWindow = globalThis.window;
     const prevFetch = globalThis.fetch;
@@ -274,6 +274,44 @@ describe("api.js — x-exp-variant propagation & zero-preflight guard", () => {
         }
       );
     } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it("handles Headers instances in clientApiFetch without duplicating Content-Type", async () => {
+    const prevWindow = globalThis.window;
+    const prevFetch = globalThis.fetch;
+    let capturedHeaders = null;
+
+    globalThis.window = {
+      __STOREFRONT_API_URL__: "http://localhost:8080",
+      __STOREFRONT_EXP_VARIANT__: "none",
+      innerWidth: 1366,
+      location: { pathname: "/checkout" },
+    };
+    globalThis.fetch = async (_url, init) => {
+      capturedHeaders = init.headers;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true }),
+      };
+    };
+
+    try {
+      await clientApiFetch("/api/cart/promo", {
+        method: "POST",
+        headers: new Headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ code: "FIRST10" }),
+      });
+
+      const contentTypeKeys = Object.keys(capturedHeaders).filter(
+        (key) => key.toLowerCase() === "content-type"
+      );
+      assert.equal(contentTypeKeys.length, 1);
+      assert.equal(capturedHeaders[contentTypeKeys[0]], "application/json");
+    } finally {
+      globalThis.window = prevWindow;
       globalThis.fetch = prevFetch;
     }
   });

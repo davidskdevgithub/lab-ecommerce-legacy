@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ingestRumBatch } from "./ingest.js";
+import { ingestRumBatch } from "./ingest.ts";
 
 const DECISION_INSTRUMENTS = new Set([
   "lcpMs",

@@ -4,19 +4,33 @@ const FLUSH_INTERVAL_MS = 3000;
 const MAX_QUEUE_SIZE = 25;
 const MAX_BATCH_SIZE = 40;
 
-export function createRumTransport({ endpoint = "/api/rum", onBeforeFlush } = {}) {
-  let queue = [];
-  let timerId = null;
+export interface RumTransportOptions {
+  endpoint?: string;
+  onBeforeFlush?: (isUnloading: boolean) => void;
+}
+
+export interface RumTransport<T = unknown> {
+  enqueue: (item: T) => void;
+  flush: (isUnloading?: boolean) => void;
+  start: () => void;
+}
+
+export function createRumTransport<T = unknown>(
+  options: RumTransportOptions = {}
+): RumTransport<T> {
+  const { endpoint = "/api/rum", onBeforeFlush } = options;
+  const queue: T[] = [];
+  let timerId: number | null = null;
   let isFlushing = false;
 
-  function enqueue(item) {
+  function enqueue(item: T): void {
     queue.push(item);
     if (!isFlushing && queue.length >= MAX_QUEUE_SIZE) {
       flush(false);
     }
   }
 
-  function flush(isUnloading = false) {
+  function flush(isUnloading = false): void {
     if (typeof window === "undefined" || isFlushing) return;
     isFlushing = true;
     try {
@@ -51,7 +65,7 @@ export function createRumTransport({ endpoint = "/api/rum", onBeforeFlush } = {}
     }
   }
 
-  function start() {
+  function start(): void {
     if (typeof window === "undefined" || timerId !== null) return;
     timerId = window.setInterval(() => flush(false), FLUSH_INTERVAL_MS);
 

@@ -16,7 +16,15 @@ export const runtime = "nodejs";
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_ITEMS_PER_BATCH = 50;
 
-export async function POST(request) {
+function extractBatchItems(body: unknown): unknown[] | null {
+  if (!body || typeof body !== "object" || !("items" in body)) {
+    return null;
+  }
+  const items = (body as { items?: unknown }).items;
+  return Array.isArray(items) ? items : null;
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
   const isSynthetic = isAuthorizedSyntheticRequest(request);
   if (!isSynthetic && !allowRumIp(extractClientIp(request))) {
     return NextResponse.json({ error: "rate_limit_exceeded" }, { status: 429 });
@@ -27,7 +35,7 @@ export async function POST(request) {
     return NextResponse.json({ error: "payload_too_large" }, { status: 413 });
   }
 
-  let rawText;
+  let rawText: string;
   try {
     rawText = await request.text();
   } catch {
@@ -38,18 +46,21 @@ export async function POST(request) {
     return NextResponse.json({ error: "payload_too_large" }, { status: 413 });
   }
 
-  let body;
+  let body: unknown;
   try {
     body = JSON.parse(rawText);
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  if (body && Array.isArray(body.items) && body.items.length > 0) {
+  const items = extractBatchItems(body);
+  if (items && items.length > 0) {
     const trafficType = isSynthetic ? "synthetic" : "real";
     const expActive = normalizeExpActive(process.env.EXP_ACTIVE);
-    const expVariant = normalizeExpVariant(request.headers.get(EXP_VARIANT_HEADER));
-    await ingestRumBatch(body.items.slice(0, MAX_ITEMS_PER_BATCH), trafficType, {
+    const expVariant = normalizeExpVariant(
+      request.headers.get(EXP_VARIANT_HEADER)
+    );
+    await ingestRumBatch(items.slice(0, MAX_ITEMS_PER_BATCH), trafficType, {
       expActive,
       expVariant,
     });

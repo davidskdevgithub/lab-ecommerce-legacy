@@ -1,3 +1,4 @@
+import type { Counter, Histogram } from "@opentelemetry/api";
 import { Resource } from "@opentelemetry/resources";
 import {
   ExplicitBucketHistogramAggregation,
@@ -7,11 +8,28 @@ import {
   View,
 } from "@opentelemetry/sdk-metrics";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
-import { getOtlpBase, getResourceAttributes } from "./otlpExport.js";
+import { getOtlpBase, getResourceAttributes } from "./otlpExport.ts";
 
-const GLOBAL_KEY = "__STOREFRONT_RUM_OTEL__";
+export interface RumInstruments {
+  lcpMs: Histogram;
+  lcpSubpartMs: Histogram;
+  inpMs: Histogram;
+  inpSubpartMs: Histogram;
+  cls: Histogram;
+  ttfbMs: Histogram;
+  fcpMs: Histogram;
+  cwvSamplesTotal: Counter;
+  hydrationMs: Histogram;
+  longTasksTotal: Counter;
+  blockingTimeMs: Histogram;
+  clientFetchDurationMs: Histogram;
+  clientFetchBytes: Histogram;
+  clientFetchOverlappingTotal: Counter;
+  funnelEventsTotal: Counter;
+  errorsTotal: Counter;
+}
 
-const HISTOGRAM_BUCKETS = {
+const HISTOGRAM_BUCKETS: Record<string, number[]> = {
   "rum.cwv.lcp_ms": [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000, 15000],
   "rum.cwv.lcp_subpart_ms": [50, 150, 300, 600, 1000, 1500, 2500, 4000, 6000, 10000],
   "rum.cwv.inp_ms": [25, 50, 100, 150, 200, 300, 500, 750, 1000, 2000],
@@ -25,16 +43,19 @@ const HISTOGRAM_BUCKETS = {
   "rum.client_fetch.bytes": [512, 2048, 8192, 32768, 65536, 131072, 262144, 524288],
 };
 
-export function getRumInstruments() {
-  if (globalThis[GLOBAL_KEY]) {
-    return globalThis[GLOBAL_KEY];
+export function getRumInstruments(): RumInstruments {
+  if (globalThis.__STOREFRONT_RUM_OTEL__) {
+    return globalThis.__STOREFRONT_RUM_OTEL__;
   }
 
   const endpoint = getOtlpBase();
   const readers = endpoint
     ? [
         new PeriodicExportingMetricReader({
-          exporter: new OTLPMetricExporter({ url: `${endpoint}/v1/metrics`, timeoutMillis: 5000 }),
+          exporter: new OTLPMetricExporter({
+            url: `${endpoint}/v1/metrics`,
+            timeoutMillis: 5000,
+          }),
           exportIntervalMillis: 10000,
           exportTimeoutMillis: 5000,
         }),
@@ -58,7 +79,7 @@ export function getRumInstruments() {
 
   const meter = meterProvider.getMeter("storefront-rum", "0.1.0");
 
-  const instruments = {
+  const instruments: RumInstruments = {
     lcpMs: meter.createHistogram("rum.cwv.lcp_ms", { unit: "ms" }),
     lcpSubpartMs: meter.createHistogram("rum.cwv.lcp_subpart_ms", { unit: "ms" }),
     inpMs: meter.createHistogram("rum.cwv.inp_ms", { unit: "ms" }),
@@ -70,13 +91,19 @@ export function getRumInstruments() {
     hydrationMs: meter.createHistogram("rum.hydration_ms", { unit: "ms" }),
     longTasksTotal: meter.createCounter("rum.long_tasks_total"),
     blockingTimeMs: meter.createHistogram("rum.blocking_time_ms", { unit: "ms" }),
-    clientFetchDurationMs: meter.createHistogram("rum.client_fetch.duration_ms", { unit: "ms" }),
-    clientFetchBytes: meter.createHistogram("rum.client_fetch.bytes", { unit: "By" }),
-    clientFetchOverlappingTotal: meter.createCounter("rum.client_fetch.overlapping_total"),
+    clientFetchDurationMs: meter.createHistogram("rum.client_fetch.duration_ms", {
+      unit: "ms",
+    }),
+    clientFetchBytes: meter.createHistogram("rum.client_fetch.bytes", {
+      unit: "By",
+    }),
+    clientFetchOverlappingTotal: meter.createCounter(
+      "rum.client_fetch.overlapping_total"
+    ),
     funnelEventsTotal: meter.createCounter("rum.funnel.events_total"),
     errorsTotal: meter.createCounter("rum.errors_total"),
   };
 
-  globalThis[GLOBAL_KEY] = instruments;
+  globalThis.__STOREFRONT_RUM_OTEL__ = instruments;
   return instruments;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { getDeviceClass } from "./client.js";
+import { getDeviceClass } from "./client.ts";
 
 describe("RUM getDeviceClass — mobile viewport detection", () => {
   it("classifies nominal 390px mobile viewport as mobile", () => {

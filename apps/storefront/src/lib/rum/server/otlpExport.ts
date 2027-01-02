@@ -1,10 +1,52 @@
 // Stateless OTLP/HTTP JSON exporters for browser spans and attribution/error logs.
 
-export function getOtlpBase() {
+export type OtlpAttributeValue = string | number | boolean | null | undefined;
+export type OtlpAttributeMap = Record<string, OtlpAttributeValue>;
+
+export interface OtlpKeyValue {
+  key: string;
+  value:
+    | { boolValue: boolean }
+    | { intValue: string }
+    | { doubleValue: number }
+    | { stringValue: string };
+}
+
+export interface BrowserSpanRecord {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind?: number;
+  startTimeMs: number;
+  endTimeMs: number;
+  isError?: boolean;
+  errorMessage?: string;
+  attributes?: OtlpAttributeMap;
+}
+
+export interface BrowserLogRecord {
+  timestampMs?: number;
+  severityNumber?: number;
+  severityText?: string;
+  body: string;
+  traceId?: string;
+  spanId?: string;
+  attributes?: OtlpAttributeMap;
+}
+
+export interface RumResourceAttributes {
+  "service.name": string;
+  "service.version": string;
+  "deployment.environment.name": string;
+  [key: string]: string;
+}
+
+export function getOtlpBase(): string {
   return (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "").replace(/\/$/, "");
 }
 
-export function getResourceAttributes() {
+export function getResourceAttributes(): RumResourceAttributes {
   return {
     "service.name": "storefront-web",
     "service.version": process.env.APP_VERSION || "v0",
@@ -12,8 +54,8 @@ export function getResourceAttributes() {
   };
 }
 
-function toOtlpAttributes(obj) {
-  const out = [];
+function toOtlpAttributes(obj?: OtlpAttributeMap): OtlpKeyValue[] {
+  const out: OtlpKeyValue[] = [];
   for (const [key, value] of Object.entries(obj || {})) {
     if (value === undefined || value === null || value === "") continue;
     if (typeof value === "boolean") {
@@ -21,7 +63,9 @@ function toOtlpAttributes(obj) {
     } else if (typeof value === "number" && Number.isFinite(value)) {
       out.push({
         key,
-        value: Number.isInteger(value) ? { intValue: String(value) } : { doubleValue: value },
+        value: Number.isInteger(value)
+          ? { intValue: String(value) }
+          : { doubleValue: value },
       });
     } else {
       out.push({ key, value: { stringValue: String(value) } });
@@ -30,7 +74,7 @@ function toOtlpAttributes(obj) {
   return out;
 }
 
-async function postOtlp(path, payload) {
+async function postOtlp(path: string, payload: unknown): Promise<void> {
   const endpoint = getOtlpBase();
   if (!endpoint) return;
   try {
@@ -45,7 +89,9 @@ async function postOtlp(path, payload) {
   }
 }
 
-export async function exportBrowserSpans(spans) {
+export async function exportBrowserSpans(
+  spans: BrowserSpanRecord[] | null | undefined
+): Promise<void> {
   if (!spans || spans.length === 0) return;
   await postOtlp("/v1/traces", {
     resourceSpans: [
@@ -63,7 +109,10 @@ export async function exportBrowserSpans(spans) {
               startTimeUnixNano: String(Math.round(s.startTimeMs * 1e6)),
               endTimeUnixNano: String(Math.round(s.endTimeMs * 1e6)),
               attributes: toOtlpAttributes(s.attributes),
-              status: { code: s.isError ? 2 : 1, message: s.errorMessage || "" },
+              status: {
+                code: s.isError ? 2 : 1,
+                message: s.errorMessage || "",
+              },
             })),
           },
         ],
@@ -72,7 +121,9 @@ export async function exportBrowserSpans(spans) {
   });
 }
 
-export async function exportBrowserLogs(records) {
+export async function exportBrowserLogs(
+  records: BrowserLogRecord[] | null | undefined
+): Promise<void> {
   if (!records || records.length === 0) return;
   await postOtlp("/v1/logs", {
     resourceLogs: [
@@ -82,7 +133,9 @@ export async function exportBrowserLogs(records) {
           {
             scope: { name: "storefront-browser-rum", version: "0.1.0" },
             logRecords: records.map((r) => ({
-              timeUnixNano: String(Math.round((r.timestampMs || Date.now()) * 1e6)),
+              timeUnixNano: String(
+                Math.round((r.timestampMs || Date.now()) * 1e6)
+              ),
               severityNumber: r.severityNumber || 9,
               severityText: r.severityText || "INFO",
               body: { stringValue: r.body },

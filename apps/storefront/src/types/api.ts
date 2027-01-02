@@ -216,3 +216,57 @@ export interface ApiErrorPayload {
   error?: string;
   code?: string;
 }
+
+export interface ApiFetchError extends Error {
+  status: number;
+  data?: unknown;
+}
+
+export interface AddCartItemPayload {
+  product_id: number;
+  variant_id: number;
+  quantity?: number;
+  purchase_type?: PurchaseType;
+  subscription_interval_weeks?: number | null;
+}
+
+export interface UpdateCartItemPayload {
+  quantity?: number;
+  purchase_type?: PurchaseType;
+  subscription_interval_weeks?: number | null;
+}
+
+export interface ShippingAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  country: string;
+}
+
+export interface CheckoutRequest {
+  customer_email: string;
+  customer_name: string;
+  shipping_address: ShippingAddress;
+  shipping_method: ShippingMethod;
+  promo_code?: string;
+}
+
+export interface CheckoutOrder {
+  id: number;
+  order_number: string;
+  status: string;
+  synthetic?: boolean;
+  customer_email: string;
+  customer_name: string;
+  shipping_method: ShippingMethod;
+  shipping_address: ShippingAddress;
+  items: CartItemView[];
+  pricing: PricingBreakdown;
+  created_at: string;
+}
+
+export interface CheckoutResponse {
+  order: CheckoutOrder;
+}

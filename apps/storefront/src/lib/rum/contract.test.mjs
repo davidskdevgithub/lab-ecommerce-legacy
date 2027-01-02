@@ -11,7 +11,7 @@ import {
   normalizeRouteTemplate,
   sanitizeMessage,
   sanitizeSelector,
-} from "./contract.js";
+} from "./contract.ts";
 
 describe("RUM contract — route and endpoint cardinality normalization", () => {
   it("normalizes storefront pathnames to closed route templates", () => {

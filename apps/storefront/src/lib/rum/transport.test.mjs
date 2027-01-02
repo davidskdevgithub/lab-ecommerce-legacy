@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createRumTransport } from "./transport.js";
+import { createRumTransport } from "./transport.ts";
 
 describe("createRumTransport — non-reentrant flush safety", () => {
   it("does not recurse when onBeforeFlush enqueues items at MAX_QUEUE_SIZE", () => {

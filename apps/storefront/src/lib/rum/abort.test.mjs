@@ -4,7 +4,7 @@ import {
   beginClientFetchSpan,
   cancelClientFetchSpan,
   endClientFetchSpan,
-} from "./client.js";
+} from "./client.ts";
 
 describe("RUM client fetch abort safety", () => {
   it("releases inflight slot synchronously on cancel and prevents double-decrement or fetch errors", () => {

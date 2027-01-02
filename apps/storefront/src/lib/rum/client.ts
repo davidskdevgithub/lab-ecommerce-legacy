@@ -1,31 +1,73 @@
 // Browser RUM orchestrator: page-view trace context, funnel events, and clientApiFetch spans.
-import { normalizeApiEndpoint, normalizeRouteTemplate } from "./contract.js";
+import { normalizeApiEndpoint, normalizeRouteTemplate } from "./contract.ts";
+import type {
+  DeviceClass,
+  FunnelEvent,
+  RouteTemplate,
+  RumClientItem,
+  RumErrorKind,
+} from "./contract.ts";
 import {
   createLongFrameTracker,
   measureHydration,
   observeGlobalErrors,
   observeWebVitals,
-} from "./browserObservers.js";
-import { createRumTransport } from "./transport.js";
+} from "./browserObservers.ts";
+import { createRumTransport } from "./transport.ts";
+
+export interface DeviceClassWindow {
+  innerWidth?: number;
+  visualViewport?: { width?: number } | null;
+}
+
+interface PageContext {
+  traceId: string;
+  spanId: string;
+  route: RouteTemplate;
+  path: string;
+  startMs: number;
+  emittedRootSpan: boolean;
+}
+
+export interface ClientFetchSpanContext {
+  traceId: string;
+  parentSpanId: string;
+  spanId: string;
+  route: RouteTemplate;
+  endpoint: string;
+  method: string;
+  traceparent: string;
+  startMs: number;
+  overlapping: boolean;
+  finished: boolean;
+}
 
 let initialized = false;
-let currentPage = null;
-const inflightByEndpoint = new Map();
+let currentPage: PageContext | null = null;
+const inflightByEndpoint = new Map<string, number>();
 const longFrames = createLongFrameTracker();
 
-function randomHex(byteLength) {
+function randomHex(byteLength: number): string {
   if (typeof crypto !== "undefined" && crypto.getRandomValues) {
     const bytes = new Uint8Array(byteLength);
     crypto.getRandomValues(bytes);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
-  return Array.from({ length: byteLength * 2 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  return Array.from({ length: byteLength * 2 }, () =>
+    Math.floor(Math.random() * 16).toString(16)
+  ).join("");
 }
 
-export function getDeviceClass(win = typeof window !== "undefined" ? window : undefined) {
+export function getDeviceClass(
+  win: DeviceClassWindow | undefined = typeof window !== "undefined"
+    ? window
+    : undefined
+): DeviceClass {
   if (!win) return "desktop";
   const innerWidth =
-    typeof win.innerWidth === "number" && win.innerWidth > 0 ? win.innerWidth : Infinity;
+    typeof win.innerWidth === "number" && win.innerWidth > 0
+      ? win.innerWidth
+      : Infinity;
   const visualWidth =
     typeof win.visualViewport?.width === "number" && win.visualViewport.width > 0
       ? win.visualViewport.width
@@ -33,7 +75,7 @@ export function getDeviceClass(win = typeof window !== "undefined" ? window : un
   return Math.min(innerWidth, visualWidth) < 768 ? "mobile" : "desktop";
 }
 
-function createPageContext(pathname) {
+function createPageContext(pathname: string): PageContext {
   return {
     traceId: randomHex(16),
     spanId: randomHex(8),
@@ -44,15 +86,16 @@ function createPageContext(pathname) {
   };
 }
 
-function ensurePageContext() {
+function ensurePageContext(): PageContext {
   if (!currentPage) {
-    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    const pathname =
+      typeof window !== "undefined" ? window.location.pathname : "/";
     currentPage = createPageContext(pathname);
   }
   return currentPage;
 }
 
-const transport = createRumTransport({
+const transport = createRumTransport<RumClientItem>({
   onBeforeFlush(isUnloading) {
     longFrames.drain(emit);
     if (isUnloading) {
@@ -61,7 +104,7 @@ const transport = createRumTransport({
   },
 });
 
-function emit(item) {
+function emit(item: RumClientItem): void {
   if (typeof window === "undefined") return;
   const page = ensurePageContext();
   transport.enqueue({
@@ -74,7 +117,7 @@ function emit(item) {
   });
 }
 
-function emitCurrentPageRootSpan() {
+function emitCurrentPageRootSpan(): void {
   if (!currentPage || currentPage.emittedRootSpan) return;
   currentPage.emittedRootSpan = true;
   emit({
@@ -89,7 +132,7 @@ function emitCurrentPageRootSpan() {
   });
 }
 
-export function initRum() {
+export function initRum(): void {
   if (typeof window === "undefined" || initialized) return;
   initialized = true;
   ensurePageContext();
@@ -101,7 +144,7 @@ export function initRum() {
   transport.start();
 }
 
-export function onRouteNavigation(pathname) {
+export function onRouteNavigation(pathname: string): void {
   if (typeof window === "undefined") return;
   const nextPath = pathname || "/";
 
@@ -117,12 +160,12 @@ export function onRouteNavigation(pathname) {
   trackFunnelEvent("page_view");
 }
 
-export function trackFunnelEvent(event) {
+export function trackFunnelEvent(event: FunnelEvent): void {
   if (typeof window === "undefined") return;
   emit({ type: "funnel", event });
 }
 
-export function trackFrontendError(kind, message) {
+export function trackFrontendError(kind: RumErrorKind, message: unknown): void {
   if (typeof window === "undefined") return;
   emit({
     type: "error",
@@ -133,7 +176,7 @@ export function trackFrontendError(kind, message) {
   transport.flush(false);
 }
 
-function releaseInflightEndpoint(spanCtx) {
+function releaseInflightEndpoint(spanCtx: ClientFetchSpanContext): void {
   const remaining = (inflightByEndpoint.get(spanCtx.endpoint) || 1) - 1;
   if (remaining <= 0) {
     inflightByEndpoint.delete(spanCtx.endpoint);
@@ -142,7 +185,10 @@ function releaseInflightEndpoint(spanCtx) {
   }
 }
 
-export function beginClientFetchSpan(path, method = "GET") {
+export function beginClientFetchSpan(
+  path: string,
+  method = "GET"
+): ClientFetchSpanContext {
   const page = ensurePageContext();
   const endpoint = normalizeApiEndpoint(path);
   const spanId = randomHex(8);
@@ -163,13 +209,20 @@ export function beginClientFetchSpan(path, method = "GET") {
   };
 }
 
-export function cancelClientFetchSpan(spanCtx) {
+export function cancelClientFetchSpan(
+  spanCtx: ClientFetchSpanContext | null | undefined
+): void {
   if (!spanCtx || spanCtx.finished) return;
   spanCtx.finished = true;
   releaseInflightEndpoint(spanCtx);
 }
 
-export function endClientFetchSpan(spanCtx, status, bytes = 0, errorMessage = "") {
+export function endClientFetchSpan(
+  spanCtx: ClientFetchSpanContext | null | undefined,
+  status: number,
+  bytes = 0,
+  errorMessage = ""
+): void {
   if (!spanCtx || spanCtx.finished) return;
   spanCtx.finished = true;
   releaseInflightEndpoint(spanCtx);
@@ -191,6 +244,9 @@ export function endClientFetchSpan(spanCtx, status, bytes = 0, errorMessage = ""
   });
 
   if (status === 0 || status >= 500) {
-    trackFrontendError("fetch", `${spanCtx.method} ${spanCtx.endpoint} failed (${status}): ${errorMessage}`);
+    trackFrontendError(
+      "fetch",
+      `${spanCtx.method} ${spanCtx.endpoint} failed (${status}): ${errorMessage}`
+    );
   }
 }

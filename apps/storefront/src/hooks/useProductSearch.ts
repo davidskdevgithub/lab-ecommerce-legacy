@@ -101,10 +101,13 @@ export function useProductSearch(
       setRequestCount((count) => count + 1);
       onPerformedRef.current?.(trimmed);
 
-      clientApiFetch("/api/search?q=" + encodeURIComponent(trimmed), {
-        signal: controller.signal,
-      })
-        .then((data: SearchResponse) => {
+      clientApiFetch<SearchResponse>(
+        "/api/search?q=" + encodeURIComponent(trimmed),
+        {
+          signal: controller.signal,
+        }
+      )
+        .then((data) => {
           if (controller.signal.aborted || seq !== requestSeqRef.current) {
             return;
           }
